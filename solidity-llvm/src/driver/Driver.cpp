@@ -411,6 +411,7 @@ int Driver::run(const CompileOptions& opts) {
             if (!sa.analyze(c) || diag.hasErrors()) { printDiagnostics(diag); return 1; }
             if (opts.astDump) ast::dumpTree(c, std::cout);
             auto cg  = std::make_unique<codegen::CodeGen>(diag);
+            cg->setCheckedArithmetic(opts.checkedArith);
             auto mod = cg->generate(c);
             if (!mod || diag.hasErrors()) { printDiagnostics(diag); return 1; }
             cgs.push_back(std::move(cg));

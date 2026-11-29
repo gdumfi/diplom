@@ -34,6 +34,7 @@ int main(int argc, char** argv) {
         ("o,output",   "Output file (default stdout)",
              cxxopts::value<std::string>()->default_value(""))
         ("emit-ir",    "Emit LLVM IR")
+        ("checked-arith", "Revert on overflow in +, -, * as Solidity 0.8 does (legacy frontend only)")
         ("ast-dump",   "Print the annotated AST after semantic analysis (legacy frontend only)")
         ("legacy",     "Use the legacy hand-rolled frontend instead of solc (0.4.x subset)")
         ("solc-version", "solc image tag for the solc frontend (default 0.8.19)", cxxopts::value<std::string>()->default_value("0.8.19"))
@@ -86,6 +87,7 @@ int main(int argc, char** argv) {
     co.outputPath = result["output"].as<std::string>();
     co.emitIR     = result.count("emit-ir") > 0;
     co.astDump    = result.count("ast-dump") > 0;
+    co.checkedArith = result.count("checked-arith") > 0;
     co.legacy     = result.count("legacy") > 0;
     co.solcVersion = result["solc-version"].as<std::string>();
     co.jsonOutput = result.count("json") > 0;
