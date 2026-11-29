@@ -266,6 +266,10 @@ struct ContractDecl {
 // печать в человекочитаемом виде — для отладочного --ast-dump
 void dump(const ContractDecl& c, std::ostream& os);
 
+// структурная печать всего дерева с отступами (тела функций, выражения).
+// после sema дополнительно видны выведенные типы и результаты разрешения имён
+void dumpTree(const ContractDecl& c, std::ostream& os);
+
 const char* typeKindName(TypeKind k);
 
 // глубокое копирование AST-узлов (Block содержит unique_ptr — тривиальный copy нельзя).

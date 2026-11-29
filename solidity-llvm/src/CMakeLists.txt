@@ -5,6 +5,7 @@ add_library(solc_core STATIC
     analyzer/PatternDetectors.cpp
     analyzer/ReentrancyDetector.cpp
     ast/AST.cpp
+    ast/AstPrinter.cpp
     codegen/AstJsonLowering.cpp
     codegen/CodeGen.cpp
     codegen/EvmIntrinsics.cpp

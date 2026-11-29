@@ -391,6 +391,10 @@ int Driver::run(const CompileOptions& opts) {
     codegen::AstJsonLowering lowering(diag);                   // solc-путь (владеет контекстами)
     std::vector<std::unique_ptr<llvm::Module>> mods;
 
+    if (opts.astDump && !opts.legacy) {
+        std::cerr << "error: --ast-dump работает только вместе с --legacy\n";
+        return 1;
+    }
     if (opts.legacy) {
         // старый рукописный фронтенд (0.4.x-подмножество) — только для регресса/сравнения.
         // multi-file не поддерживает — конкатенируем файлы
@@ -404,6 +408,7 @@ int Driver::run(const CompileOptions& opts) {
         for (auto& c : contracts) {
             sema::SemanticAnalyzer sa(diag);
             if (!sa.analyze(c) || diag.hasErrors()) { printDiagnostics(diag); return 1; }
+            if (opts.astDump) ast::dumpTree(c, std::cout);
             auto cg  = std::make_unique<codegen::CodeGen>(diag);
             auto mod = cg->generate(c);
             if (!mod || diag.hasErrors()) { printDiagnostics(diag); return 1; }
