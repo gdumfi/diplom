@@ -34,6 +34,10 @@ public:
     explicit CodeGen(DiagnosticEngine& diag);
     std::unique_ptr<llvm::Module> generate(const ast::ContractDecl& c);
 
+    // семантика арифметики. false (по умолчанию) — операции по модулю 2^256, как в
+    // Solidity до 0.8; true — откат при переполнении +, -, *, как в Solidity 0.8
+    void setCheckedArithmetic(bool on) { checkedArith_ = on; }
+
 private:
     llvm::Type*     llvmType(ast::TypeKind k);
     llvm::Function* emitFunctionProto(const ast::FunctionDecl& fn);
@@ -41,6 +45,8 @@ private:
     // инлайнинг модификаторов: тело модификатора вокруг тела функции, _; -> следующий уровень
     void            emitWithModifiers(const ast::FunctionDecl& fn, size_t modIdx);
     llvm::Value*    emitExpr(const ast::Expr& e);
+    // +, -, * с учётом режима проверки переполнения
+    llvm::Value*    emitArith(ast::BinOp op, llvm::Value* L, llvm::Value* R, const char* name);
     // откат при нулевом делителе перед udiv/urem
     void            emitZeroDivisorCheck(llvm::Value* divisor);
     // можно ли вычислить выражение заранее (нет деления, вызовов, побочных эффектов)
@@ -83,6 +89,7 @@ private:
     std::unordered_map<std::string, const ast::ModifierDecl*> modifierMap_;
     std::unordered_map<std::string, llvm::Function*>          funcByName_;   // для внутренних вызовов
     llvm::Function*                                currentFn_ = nullptr;
+    bool                                           checkedArith_ = false;
     int                                            exprDepth_ = 0;   // защита стека на глубоких AST
     static constexpr int kMaxExprDepth = 400;
 

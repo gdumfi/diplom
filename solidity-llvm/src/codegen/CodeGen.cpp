@@ -2,6 +2,7 @@
 
 #include <vector>
 
+#include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DIBuilder.h>
@@ -198,6 +199,43 @@ void CodeGen::emitWithModifiers(const ast::FunctionDecl& fn, size_t modIdx) {
         emitWithModifiers(fn, modIdx + 1);
 }
 
+// сложение, вычитание и умножение uint256.
+// в режиме проверки (семантика Solidity 0.8) используем встроенные функции LLVM
+// llvm.u{add,sub,mul}.with.overflow: они возвращают пару {результат, признак
+// переполнения}; при переполнении — откат, как в Solidity (Panic 0x11).
+// без режима — обычные операции по модулю 2^256, как в Solidity до версии 0.8.
+//
+//   <текущий блок>:  {r, ovf} = op.with.overflow(L, R); br ovf, arith.overflow, arith.ok
+//   arith.overflow:  call @evm.revert(); unreachable
+//   arith.ok:        <продолжение, результат r>
+llvm::Value* CodeGen::emitArith(ast::BinOp op, llvm::Value* L, llvm::Value* R,
+                                const char* name) {
+    if (!checkedArith_) {
+        switch (op) {
+            case ast::BinOp::Add: return builder_->CreateAdd(L, R, name);
+            case ast::BinOp::Sub: return builder_->CreateSub(L, R, name);
+            default:              return builder_->CreateMul(L, R, name);
+        }
+    }
+    llvm::Intrinsic::ID id = llvm::Intrinsic::umul_with_overflow;
+    if (op == ast::BinOp::Add) id = llvm::Intrinsic::uadd_with_overflow;
+    if (op == ast::BinOp::Sub) id = llvm::Intrinsic::usub_with_overflow;
+    auto* pair = builder_->CreateBinaryIntrinsic(id, L, R);
+    auto* res  = builder_->CreateExtractValue(pair, 0, name);
+    auto* ovf  = builder_->CreateExtractValue(pair, 1, "overflow");
+
+    auto* ovfBB = llvm::BasicBlock::Create(*ctx_, "arith.overflow", currentFn_);
+    auto* okBB  = llvm::BasicBlock::Create(*ctx_, "arith.ok", currentFn_);
+    builder_->CreateCondBr(ovf, ovfBB, okBB);
+
+    builder_->SetInsertPoint(ovfBB);
+    builder_->CreateCall(intr_.revert, {});
+    builder_->CreateUnreachable();
+
+    builder_->SetInsertPoint(okBB);
+    return res;
+}
+
 // проверка делителя перед udiv/urem: при нуле — откат, как в Solidity (Panic 0x12).
 //
 //   <текущий блок>:  br (divisor == 0), div.zero, div.ok
@@ -374,9 +412,9 @@ llvm::Value* CodeGen::emitExpr(const ast::Expr& e) {
             auto* R = emitExpr(*b.rhs);
             if (!L || !R) return nullptr;
             switch (b.op) {
-                case BinOp::Add:   return builder_->CreateAdd(L, R, "add");
-                case BinOp::Sub:   return builder_->CreateSub(L, R, "sub");
-                case BinOp::Mul:   return builder_->CreateMul(L, R, "mul");
+                case BinOp::Add:   return emitArith(BinOp::Add, L, R, "add");
+                case BinOp::Sub:   return emitArith(BinOp::Sub, L, R, "sub");
+                case BinOp::Mul:   return emitArith(BinOp::Mul, L, R, "mul");
                 // unsigned div/rem — uint256 беззнаковый
                 // деление на ноль в Solidity откатывает транзакцию, а в LLVM udiv/urem
                 // с нулевым делителем — неопределённое поведение, поэтому сначала проверка
@@ -603,9 +641,8 @@ void CodeGen::emitStmt(const ast::Stmt& s) {
                         if (a.compound) {
                             auto* cur = builder_->CreateLoad(i256, ptr, "mload");
                             tagStorage(cur, ai->second.baseSlot);
-                            wide = (*a.compound == BinOp::Add)
-                                       ? builder_->CreateAdd(cur, wide, "addeq")
-                                       : builder_->CreateSub(cur, wide, "subeq");
+                            wide = emitArith(*a.compound, cur, wide,
+                                         *a.compound == BinOp::Add ? "addeq" : "subeq");
                         }
                         auto* st = builder_->CreateStore(wide, ptr);
                         tagStorage(st, ai->second.baseSlot);
@@ -633,9 +670,8 @@ void CodeGen::emitStmt(const ast::Stmt& s) {
             if (a.compound) {
                 auto* cur = emitExpr(*a.target);
                 if (!cur) return;
-                val = (*a.compound == BinOp::Add)
-                          ? builder_->CreateAdd(cur, val, "addeq")
-                          : builder_->CreateSub(cur, val, "subeq");
+                val = emitArith(*a.compound, cur, val,
+                                         *a.compound == BinOp::Add ? "addeq" : "subeq");
             }
 
             // lvalue-элемент mapping: balances[k] = val — запись через map_elem
