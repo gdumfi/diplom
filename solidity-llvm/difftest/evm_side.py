@@ -24,6 +24,10 @@ test = "test"
 out = "out"
 solc = "{SOLC_VERSION}"
 optimizer = false
+# память в тесте не освобождается, её расширение дорожает квадратично;
+# лимит газа по умолчанию (2^30) кончается на нескольких сотнях случаев
+gas_limit = "18446744073709551615"
+memory_limit = 1073741824
 fs_permissions = [{{ access = "read-write", path = "./" }}]
 """
 
@@ -73,9 +77,7 @@ contract DiffTest {
         }
     }
 
-    function test_diff() public {
 __RUNS__
-    }
 }
 """
 
@@ -162,14 +164,16 @@ def run(evm, contract, cases):
         out = os.path.join(project, "result", fn["name"] + ".txt")
         if os.path.exists(out):
             os.remove(out)
-        runs.append(f'        _run(0x{evm["selectors"][fn["name"]]}, {len(fn["params"])}, '
-                    f'"cases/{fn["name"]}.bin", "result/{fn["name"]}.txt");')
+        # отдельная тестовая функция на каждую функцию контракта: у каждой своя память
+        runs.append(f'    function test_diff_{fn["name"]}() public {{\n'
+                    f'        _run(0x{evm["selectors"][fn["name"]]}, {len(fn["params"])}, '
+                    f'"cases/{fn["name"]}.bin", "result/{fn["name"]}.txt");\n    }}')
 
     test = (TEST_TEMPLATE.replace("__NSLOTS__", str(nslots))
             .replace("__CONTRACT__", contract["name"]).replace("__RUNS__", "\n".join(runs)))
     with open(os.path.join(project, "test", "Diff.t.sol"), "w") as f:
         f.write(test)
-    r = _forge(project, "test", "--match-test", "test_diff")
+    r = _forge(project, "test", "--match-test", "test_diff_")
     if r.returncode != 0:
         raise RuntimeError(f"forge test:\n{r.stdout[-3000:]}{r.stderr[-2000:]}")
 
