@@ -560,3 +560,59 @@ TEST(CodeGen, LogicalAndWithSafeOperandsStaysFlat) {
     EXPECT_EQ(countOpcode(f, llvm::Instruction::And), 1);
     EXPECT_EQ(countOpcode(f, llvm::Instruction::PHI), 0);
 }
+
+// деление и остаток: перед операцией проверка делителя, при нуле — откат
+static bool blockCallsRevert(llvm::BasicBlock* bb) {
+    for (auto& inst : *bb)
+        if (auto* call = llvm::dyn_cast<llvm::CallInst>(&inst))
+            if (call->getCalledFunction() &&
+                call->getCalledFunction()->getName() == "evm.revert")
+                return true;
+    return false;
+}
+
+static void expectZeroDivisorGuard(const char* src, unsigned opcode) {
+    solc::DiagnosticEngine d;
+    auto c = compileSrc(src, d);
+    ASSERT_TRUE(c);
+    EXPECT_FALSE(llvm::verifyModule(*c.mod, nullptr));
+    auto* f = c.mod->getFunction("f");
+    ASSERT_NE(f, nullptr);
+
+    auto* br = llvm::dyn_cast<llvm::BranchInst>(f->getEntryBlock().getTerminator());
+    ASSERT_NE(br, nullptr);
+    ASSERT_TRUE(br->isConditional());
+    auto* zeroBB = br->getSuccessor(0);
+    auto* okBB   = br->getSuccessor(1);
+    EXPECT_EQ(zeroBB->getName(), "div.zero");
+    EXPECT_EQ(okBB->getName(), "div.ok");
+    // ветка нулевого делителя: откат и unreachable
+    EXPECT_TRUE(blockCallsRevert(zeroBB));
+    EXPECT_TRUE(llvm::isa<llvm::UnreachableInst>(zeroBB->getTerminator()));
+    // само деление — только в ветке div.ok
+    EXPECT_EQ(countOpcode(f, opcode), 1);
+    bool inOk = false;
+    for (auto& inst : *okBB)
+        if (inst.getOpcode() == opcode) inOk = true;
+    EXPECT_TRUE(inOk);
+}
+
+TEST(CodeGen, DivisionChecksZeroDivisor) {
+    expectZeroDivisorGuard(
+        "contract C {\n"
+        "  function f(uint256 a, uint256 b) public returns (uint256) {\n"
+        "    return a / b;\n"
+        "  }\n"
+        "}\n",
+        llvm::Instruction::UDiv);
+}
+
+TEST(CodeGen, ModuloChecksZeroDivisor) {
+    expectZeroDivisorGuard(
+        "contract C {\n"
+        "  function f(uint256 a, uint256 b) public returns (uint256) {\n"
+        "    return a % b;\n"
+        "  }\n"
+        "}\n",
+        llvm::Instruction::URem);
+}
