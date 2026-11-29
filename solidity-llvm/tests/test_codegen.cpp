@@ -4,6 +4,7 @@
 #include <sstream>
 
 #include <llvm/IR/Instructions.h>
+#include <llvm/IR/Intrinsics.h>
 #include <llvm/IR/Verifier.h>
 
 #include "solc/ast/AST.h"
@@ -615,4 +616,72 @@ TEST(CodeGen, ModuloChecksZeroDivisor) {
         "  }\n"
         "}\n",
         llvm::Instruction::URem);
+}
+
+// --- режим проверки переполнения (семантика Solidity 0.8) ---
+
+static Compiled compileChecked(const char* src, solc::DiagnosticEngine& d) {
+    solc::Lexer lex(src, d);
+    solc::Parser p(lex, d);
+    auto c = p.parseContract();
+    if (!c) return {};
+    solc::sema::SemanticAnalyzer sa(d);
+    if (!sa.analyze(*c)) return {};
+    auto cg = std::make_unique<solc::codegen::CodeGen>(d);
+    cg->setCheckedArithmetic(true);
+    auto mod = cg->generate(*c);
+    return {std::move(cg), std::move(mod)};
+}
+
+static int countIntrinsic(llvm::Function* f, llvm::Intrinsic::ID id) {
+    int n = 0;
+    for (auto& bb : *f)
+        for (auto& inst : bb)
+            if (auto* call = llvm::dyn_cast<llvm::CallInst>(&inst))
+                if (call->getCalledFunction() &&
+                    call->getCalledFunction()->getIntrinsicID() == id)
+                    ++n;
+    return n;
+}
+
+static const char* kArith =
+    "contract C {\n"
+    "  function f(uint256 a, uint256 b, uint256 c) public returns (uint256) {\n"
+    "    return a + b * c - a;\n"
+    "  }\n"
+    "}\n";
+
+TEST(CodeGen, CheckedArithmeticUsesOverflowIntrinsics) {
+    solc::DiagnosticEngine d;
+    auto c = compileChecked(kArith, d);
+    ASSERT_TRUE(c);
+    EXPECT_FALSE(llvm::verifyModule(*c.mod, nullptr));
+    auto* f = c.mod->getFunction("f");
+    ASSERT_NE(f, nullptr);
+    EXPECT_EQ(countIntrinsic(f, llvm::Intrinsic::uadd_with_overflow), 1);
+    EXPECT_EQ(countIntrinsic(f, llvm::Intrinsic::usub_with_overflow), 1);
+    EXPECT_EQ(countIntrinsic(f, llvm::Intrinsic::umul_with_overflow), 1);
+    // обычных операций по модулю не осталось
+    EXPECT_EQ(countOpcode(f, llvm::Instruction::Add), 0);
+    EXPECT_EQ(countOpcode(f, llvm::Instruction::Sub), 0);
+    EXPECT_EQ(countOpcode(f, llvm::Instruction::Mul), 0);
+    // на каждую операцию — своя ветка отката
+    int reverts = 0;
+    for (auto& bb : *f)
+        if (bb.getName().starts_with("arith.overflow") && blockCallsRevert(&bb)) ++reverts;
+    EXPECT_EQ(reverts, 3);
+}
+
+// без режима поведение прежнее: операции по модулю 2^256, ни одной проверки
+TEST(CodeGen, UncheckedArithmeticIsDefault) {
+    solc::DiagnosticEngine d;
+    auto c = compileSrc(kArith, d);
+    ASSERT_TRUE(c);
+    auto* f = c.mod->getFunction("f");
+    ASSERT_NE(f, nullptr);
+    EXPECT_EQ(f->size(), 1u);
+    EXPECT_EQ(countOpcode(f, llvm::Instruction::Add), 1);
+    EXPECT_EQ(countOpcode(f, llvm::Instruction::Sub), 1);
+    EXPECT_EQ(countOpcode(f, llvm::Instruction::Mul), 1);
+    EXPECT_EQ(countIntrinsic(f, llvm::Intrinsic::uadd_with_overflow), 0);
 }
