@@ -5,6 +5,9 @@ import re
 import subprocess
 
 IMAGE = os.environ.get("DIFFTEST_IR_IMAGE", "solidity-llvm-difftest")
+# эталон — solc 0.8, поэтому наш компилятор по умолчанию тоже запускается в режиме
+# проверки переполнения; DIFFTEST_FLAGS="" вернёт арифметику по модулю 2^256
+FLAGS = os.environ.get("DIFFTEST_FLAGS", "--checked-arith")
 
 
 def _docker(workdir, command):
@@ -43,7 +46,7 @@ def describe(workdir, sol_name):
 def build(workdir, sol_name):
     """Исходник -> исполнимый модуль -> программа ./ir.bin; возвращает номера функций."""
     r = _docker(workdir,
-                f"solidity-llvm --legacy --input {sol_name} --emit-exec -o ir.exec.ll"
+                f"solidity-llvm --legacy {FLAGS} --input {sol_name} --emit-exec -o ir.exec.ll"
                 " && clang-18 -O1 -w ir.exec.ll /opt/difftest/runtime.c -o ir.bin"
                 " && ./ir.bin --list")
     if r.returncode != 0:

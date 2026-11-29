@@ -14,6 +14,9 @@ struct CompileOptions {
     bool        legacy = false;
     std::string solcVersion = "0.8.19";  // тег образа ethereum/solc для solc-фронтенда
     bool emitIR = false;
+    // арифметика с откатом при переполнении, как в Solidity 0.8 (--checked-arith);
+    // только с --legacy. без флага — по модулю 2^256, как в Solidity до 0.8
+    bool checkedArith = false;
     // напечатать дерево после семантического анализа (--ast-dump); только с --legacy:
     // у solc-фронтенда своего дерева нет, он работает с JSON от solc
     bool astDump = false;
