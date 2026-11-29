@@ -296,8 +296,14 @@ div.ok:
 5. Solang Solidity Compiler : documentation [Электронный ресурс] // Hyperledger Solang. — URL: https://solang.readthedocs.io/en/latest/ (дата обращения: 31.05.2026).
 6. hyperledger-solang/solang : репозиторий исходного кода [Электронный ресурс] // GitHub. — URL: https://github.com/hyperledger-solang/solang (дата обращения: 31.05.2026).
 7. Ахо А. В. Компиляторы. Принципы, технологии и инструментарий / А. В. Ахо, М. С. Лам, Р. Сети, Д. Д. Ульман ; пер. с англ. — 2-е изд. — Москва : Вильямс, 2018. — 1184 с.
-8. ГОСТ 7.32—2017. Система стандартов по информации, библиотечному и издательскому делу. Отчёт о научно-исследовательской работе. Структура и правила оформления. — Москва : Стандартинформ, 2017. — 32 с.
-9. ГОСТ Р 7.0.100—2018. Библиографическая запись. Библиографическое описание. Общие требования и правила составления. — Москва : Стандартинформ, 2018. — 124 с.
+8. Lattner C. LLVM: A Compilation Framework for Lifelong Program Analysis & Transformation / C. Lattner, V. Adve // International Symposium on Code Generation and Optimization (CGO 2004). — IEEE, 2004. — P. 75–86. — DOI 10.1109/CGO.2004.1281665.
+9. Cytron R. Efficiently Computing Static Single Assignment Form and the Control Dependence Graph / R. Cytron, J. Ferrante, B. K. Rosen, M. N. Wegman, F. K. Zadeck // ACM Transactions on Programming Languages and Systems. — 1991. — Vol. 13, no. 4. — P. 451–490. — DOI 10.1145/115372.115320.
+10. matter-labs/era-compiler-solidity : ZKsync Compiler for Solidity and Yul [Электронный ресурс] // GitHub. — URL: https://github.com/matter-labs/era-compiler-solidity (дата обращения: 29.11.2026).
+11. paritytech/revive : Solidity compiler for Polkadot [Электронный ресурс] // GitHub. — URL: https://github.com/paritytech/revive (дата обращения: 29.11.2026).
+12. NomicFoundation/solx : LLVM-based Solidity compiler for EVM [Электронный ресурс] // GitHub. — URL: https://github.com/NomicFoundation/solx (дата обращения: 29.11.2026).
+13. second-state/SOLL : compiler for generating Ewasm from Solidity and Yul [Электронный ресурс] // GitHub. — URL: https://github.com/second-state/SOLL (дата обращения: 29.11.2026).
+14. etclabscore/evm_llvm : EVM architecture backend for LLVM [Электронный ресурс] // GitHub. — URL: https://github.com/etclabscore/evm_llvm (дата обращения: 29.11.2026).
+15. vyperlang/vyper : Pythonic Smart Contract Language for the EVM [Электронный ресурс] // GitHub. — URL: https://github.com/vyperlang/vyper (дата обращения: 29.11.2026).
 Приложение А
 Текст эталонного контракта counter.sol
 Ниже приведён текст эталонного контракта, используемого в интеграционных тестах. Контракт реализует хранимое значение с защитой операции изменения по адресу владельца. Переменная состояния value хранит текущее значение, переменная owner — адрес владельца контракта. Функция increment увеличивает значение на заданную величину при условии, что вызов исходит от владельца, и возвращает новое значение. Функция isOwner сообщает, является ли переданный адрес адресом владельца.
