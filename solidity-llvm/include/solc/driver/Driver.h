@@ -38,6 +38,9 @@ struct CompileOptions {
     // понизить IR в KLEE-исполнимый модуль для символьного подтверждения (--emit-klee).
     // харнесс входит в функцию из первой HIGH reentrancy-находки (или entryFn ниже)
     bool emitKlee = false;
+    // понизить IR в исполнимый на хосте модуль (--emit-exec) для дифференциального
+    // тестирования против настоящей EVM; рантайм — difftest/runtime.c
+    bool emitExec = false;
     std::string kleeEntry;     // имя уязвимой функции для харнесса (пусто = авто из находки)
     std::string kleeMode = "reentrancy";  // класс для --emit-klee: reentrancy|access-control
     int kleeSlot = -1;        // effectSlot/privSlot при ручном --klee-entry (иначе из находки)

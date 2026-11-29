@@ -46,6 +46,7 @@ int main(int argc, char** argv) {
         ("llm-context", "Emit a neuro-symbolic context pack (IR facts + leads + hypotheses + source) for Claude Code analysis")
         ("min-severity", "Only report findings at or above LEVEL (HIGH|MEDIUM|LOW)", cxxopts::value<std::string>()->default_value(""))
         ("confirmed", "Mark findings of these functions as [SYM-CONFIRMED] (comma-separated)", cxxopts::value<std::string>()->default_value(""))
+        ("emit-exec",  "Lower IR into a host-executable LLVM module (differential testing against EVM)")
         ("emit-klee",  "Lower flagged reentrancy into a KLEE-executable LLVM module")
         ("klee-entry", "Entry function for --emit-klee harness (default: auto from finding)", cxxopts::value<std::string>()->default_value(""))
         ("klee-mode", "Vuln class for --emit-klee: reentrancy|access-control", cxxopts::value<std::string>()->default_value("reentrancy"))
@@ -95,6 +96,7 @@ int main(int argc, char** argv) {
     co.llmContext = result.count("llm-context") > 0;
     co.minSeverity = result["min-severity"].as<std::string>();
     co.confirmedFns = result["confirmed"].as<std::string>();
+    co.emitExec   = result.count("emit-exec") > 0;
     co.emitKlee   = result.count("emit-klee") > 0;
     co.kleeEntry  = result["klee-entry"].as<std::string>();
     co.kleeMode   = result["klee-mode"].as<std::string>();

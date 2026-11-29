@@ -10,6 +10,7 @@ add_library(solc_core STATIC
     codegen/CodeGen.cpp
     codegen/EvmIntrinsics.cpp
     diag/Diagnostic.cpp
+    exec/ExecLowering.cpp
     driver/Driver.cpp
     driver/EtherscanFetch.cpp
     driver/SolcRunner.cpp
