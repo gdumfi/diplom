@@ -309,13 +309,13 @@ Id           ::= (Letter | "_") (Letter | Digit | "_")*
 Number       ::= "0" | NonZeroDigit Digit*   (* ведущий ноль запрещён *)
 Приложение Г
 Протокол прогона тестов
-Ниже приведён итоговый результат прогона набора тестов в контейнерной среде.
-$ docker run --rm solidity-llvm-build \
-      ctest --test-dir build --output-on-failure
+Ниже приведён итоговый результат прогона набора тестов в контейнерной среде. Тесты запускаются на этапе сборки образа: при неуспешном тесте образ не собирается.
+$ docker build -t solidity-llvm .
+...
 Test project /src/build
-      Start  1: Smoke.DriverRejectsMissingFile
- 1/97 Test  #1 ...........................   Passed
-      ...
-97/97 Test #97: CodeGen.CounterNoRequireVerifies ...   Passed
+        Start   1: Smoke.DriverRejectsMissingFile
+  1/201 Test   #1: Smoke.DriverRejectsMissingFile ................................   Passed    0.01 sec
+        ...
+201/201 Test #201: Inheritance.MergeEnablesAccessControlDetection ................   Passed    0.01 sec
  
-100% tests passed, 0 tests failed out of 97
+100% tests passed, 0 tests failed out of 201
