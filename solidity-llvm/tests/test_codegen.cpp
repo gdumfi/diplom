@@ -485,3 +485,78 @@ TEST(CodeGen, WartimeSyntaxCompiles) {
     ASSERT_TRUE((bool)c);
     EXPECT_FALSE(llvm::verifyModule(*c.mod, nullptr));
 }
+
+// && и || вычисляются сокращённо: правый операнд живёт в отдельном блоке,
+// результат собирается phi-узлом, побитовых and/or над i1 нет
+static int countOpcode(llvm::Function* f, unsigned opcode) {
+    int n = 0;
+    for (auto& bb : *f)
+        for (auto& inst : bb)
+            if (inst.getOpcode() == opcode) ++n;
+    return n;
+}
+
+TEST(CodeGen, LogicalAndIsShortCircuit) {
+    const char* src =
+        "contract C {\n"
+        "  function f(uint256 a, uint256 b) public returns (bool) {\n"
+        "    return a != 0 && b / a > 1;\n"
+        "  }\n"
+        "}\n";
+    solc::DiagnosticEngine d;
+    auto c = compileSrc(src, d);
+    ASSERT_TRUE(c);
+    EXPECT_FALSE(llvm::verifyModule(*c.mod, nullptr));
+    auto* f = c.mod->getFunction("f");
+    ASSERT_NE(f, nullptr);
+    EXPECT_EQ(countOpcode(f, llvm::Instruction::PHI), 1);
+    EXPECT_EQ(countOpcode(f, llvm::Instruction::And), 0);
+    // деление стоит НЕ в начальном блоке: при a == 0 оно не выполняется
+    for (auto& inst : f->getEntryBlock())
+        EXPECT_NE(inst.getOpcode(), (unsigned)llvm::Instruction::UDiv);
+    EXPECT_EQ(countOpcode(f, llvm::Instruction::UDiv), 1);
+}
+
+TEST(CodeGen, LogicalOrIsShortCircuit) {
+    const char* src =
+        "contract C {\n"
+        "  function f(uint256 a, uint256 b) public returns (bool) {\n"
+        "    return a == 0 || b / a > 1;\n"
+        "  }\n"
+        "}\n";
+    solc::DiagnosticEngine d;
+    auto c = compileSrc(src, d);
+    ASSERT_TRUE(c);
+    EXPECT_FALSE(llvm::verifyModule(*c.mod, nullptr));
+    auto* f = c.mod->getFunction("f");
+    ASSERT_NE(f, nullptr);
+    EXPECT_EQ(countOpcode(f, llvm::Instruction::PHI), 1);
+    EXPECT_EQ(countOpcode(f, llvm::Instruction::Or), 0);
+    // для ||: при истинном левом операнде идём сразу в or.end, мимо правого
+    auto* br = llvm::dyn_cast<llvm::BranchInst>(f->getEntryBlock().getTerminator());
+    ASSERT_NE(br, nullptr);
+    ASSERT_TRUE(br->isConditional());
+    EXPECT_EQ(br->getSuccessor(0)->getName(), "or.end");
+    EXPECT_EQ(br->getSuccessor(1)->getName(), "or.rhs");
+}
+
+// безопасный правый операнд (сравнения, чтение состояния) вычисляется заранее:
+// результат тот же, а IR остаётся в одном блоке
+TEST(CodeGen, LogicalAndWithSafeOperandsStaysFlat) {
+    const char* src =
+        "contract C {\n"
+        "  address public owner;\n"
+        "  function f(uint256 a) public returns (bool) {\n"
+        "    return msg.sender == owner && a > 1;\n"
+        "  }\n"
+        "}\n";
+    solc::DiagnosticEngine d;
+    auto c = compileSrc(src, d);
+    ASSERT_TRUE(c);
+    EXPECT_FALSE(llvm::verifyModule(*c.mod, nullptr));
+    auto* f = c.mod->getFunction("f");
+    ASSERT_NE(f, nullptr);
+    EXPECT_EQ(f->size(), 1u);   // один базовый блок
+    EXPECT_EQ(countOpcode(f, llvm::Instruction::And), 1);
+    EXPECT_EQ(countOpcode(f, llvm::Instruction::PHI), 0);
+}

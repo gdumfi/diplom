@@ -41,6 +41,10 @@ private:
     // инлайнинг модификаторов: тело модификатора вокруг тела функции, _; -> следующий уровень
     void            emitWithModifiers(const ast::FunctionDecl& fn, size_t modIdx);
     llvm::Value*    emitExpr(const ast::Expr& e);
+    // можно ли вычислить выражение заранее (нет деления, вызовов, побочных эффектов)
+    static bool     isSafeToSpeculate(const ast::Expr& e);
+    // a && b / a || b с сокращённым вычислением: правый операнд в отдельном блоке
+    llvm::Value*    emitShortCircuit(const ast::BinaryExpr& b);
     void            emitStmt(const ast::Stmt& s);
     llvm::Value*    emitStateLoad(int slot, ast::TypeKind k);
     void            emitStateStore(int slot, llvm::Value* v, ast::TypeKind k);
