@@ -14,6 +14,9 @@ struct CompileOptions {
     bool        legacy = false;
     std::string solcVersion = "0.8.19";  // тег образа ethereum/solc для solc-фронтенда
     bool emitIR = false;
+    // напечатать дерево после семантического анализа (--ast-dump); только с --legacy:
+    // у solc-фронтенда своего дерева нет, он работает с JSON от solc
+    bool astDump = false;
     bool audit  = false;   // прогнать анализатор безопасности и напечатать находки
     bool jsonOutput = false;   // выводить находки в JSON (--json), иначе консольный формат
     bool sarif = false;        // выводить находки в SARIF 2.1.0 (--sarif) для CI/GitHub
