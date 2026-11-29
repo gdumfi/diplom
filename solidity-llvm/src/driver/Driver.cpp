@@ -24,6 +24,7 @@
 #include "solc/diag/Diagnostic.h"
 #include "solc/driver/EtherscanFetch.h"
 #include "solc/driver/SolcRunner.h"
+#include "solc/exec/ExecLowering.h"
 #include "solc/klee/KleeLowering.h"
 #include "solc/sema/Inheritance.h"
 #include "solc/lexer/Lexer.h"
@@ -455,6 +456,33 @@ int Driver::run(const CompileOptions& opts) {
         } else {
             std::cout << ir;
         }
+    }
+
+    // --emit-exec: исполнимый на хосте модуль для дифференциального тестирования.
+    // один контракт на запуск: рантайм знает одну таблицу функций и одно storage
+    if (opts.emitExec) {
+        if (mods.size() != 1) {
+            std::cerr << "error: --emit-exec ожидает ровно один контракт, получено "
+                      << mods.size() << "\n";
+            return 1;
+        }
+        auto res = exec::lowerForExecution(*mods.front());
+        if (!res.mod) { std::cerr << "error: emit-exec: " << res.error << "\n"; return 1; }
+        std::string ir;
+        llvm::raw_string_ostream os(ir);
+        res.mod->print(os, nullptr);
+        os.flush();
+        if (!opts.outputPath.empty()) {
+            std::ofstream file(opts.outputPath);
+            if (!file.is_open()) {
+                std::cerr << "error: cannot open output '" << opts.outputPath << "'\n";
+                return 1;
+            }
+            file << ir;
+        } else {
+            std::cout << ir;
+        }
+        return 0;
     }
 
     // --emit-klee: понижаем модуль с уязвимой функцией в KLEE-исполнимый IR (K1).
