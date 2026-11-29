@@ -198,6 +198,25 @@ void CodeGen::emitWithModifiers(const ast::FunctionDecl& fn, size_t modIdx) {
         emitWithModifiers(fn, modIdx + 1);
 }
 
+// проверка делителя перед udiv/urem: при нуле — откат, как в Solidity (Panic 0x12).
+//
+//   <текущий блок>:  br (divisor == 0), div.zero, div.ok
+//   div.zero:        call @evm.revert(); unreachable
+//   div.ok:          <сюда пойдёт само деление>
+void CodeGen::emitZeroDivisorCheck(llvm::Value* divisor) {
+    auto* isZero = builder_->CreateICmpEQ(
+        divisor, llvm::ConstantInt::get(divisor->getType(), 0), "div.iszero");
+    auto* zeroBB = llvm::BasicBlock::Create(*ctx_, "div.zero", currentFn_);
+    auto* okBB   = llvm::BasicBlock::Create(*ctx_, "div.ok",   currentFn_);
+    builder_->CreateCondBr(isZero, zeroBB, okBB);
+
+    builder_->SetInsertPoint(zeroBB);
+    builder_->CreateCall(intr_.revert, {});
+    builder_->CreateUnreachable();
+
+    builder_->SetInsertPoint(okBB);
+}
+
 // можно ли вычислить выражение заранее, не зная, понадобится ли результат.
 // да — если оно не может завершиться ошибкой и ничего не меняет: литералы, имена,
 // обращения к контексту, чтение mapping, арифметика без деления, сравнения, логика.
@@ -359,8 +378,14 @@ llvm::Value* CodeGen::emitExpr(const ast::Expr& e) {
                 case BinOp::Sub:   return builder_->CreateSub(L, R, "sub");
                 case BinOp::Mul:   return builder_->CreateMul(L, R, "mul");
                 // unsigned div/rem — uint256 беззнаковый
-                case BinOp::Div:   return builder_->CreateUDiv(L, R, "udiv");
-                case BinOp::Mod:   return builder_->CreateURem(L, R, "urem");
+                // деление на ноль в Solidity откатывает транзакцию, а в LLVM udiv/urem
+                // с нулевым делителем — неопределённое поведение, поэтому сначала проверка
+                case BinOp::Div:
+                    emitZeroDivisorCheck(R);
+                    return builder_->CreateUDiv(L, R, "udiv");
+                case BinOp::Mod:
+                    emitZeroDivisorCheck(R);
+                    return builder_->CreateURem(L, R, "urem");
                 case BinOp::Eq:    return builder_->CreateICmpEQ(L, R, "eq");
                 case BinOp::NotEq: return builder_->CreateICmpNE(L, R, "ne");
                 case BinOp::Lt:    return builder_->CreateICmpULT(L, R, "ult");

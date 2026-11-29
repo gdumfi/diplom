@@ -41,6 +41,8 @@ private:
     // инлайнинг модификаторов: тело модификатора вокруг тела функции, _; -> следующий уровень
     void            emitWithModifiers(const ast::FunctionDecl& fn, size_t modIdx);
     llvm::Value*    emitExpr(const ast::Expr& e);
+    // откат при нулевом делителе перед udiv/urem
+    void            emitZeroDivisorCheck(llvm::Value* divisor);
     // можно ли вычислить выражение заранее (нет деления, вызовов, побочных эффектов)
     static bool     isSafeToSpeculate(const ast::Expr& e);
     // a && b / a || b с сокращённым вычислением: правый операнд в отдельном блоке
