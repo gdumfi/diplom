@@ -198,6 +198,80 @@ void CodeGen::emitWithModifiers(const ast::FunctionDecl& fn, size_t modIdx) {
         emitWithModifiers(fn, modIdx + 1);
 }
 
+// можно ли вычислить выражение заранее, не зная, понадобится ли результат.
+// да — если оно не может завершиться ошибкой и ничего не меняет: литералы, имена,
+// обращения к контексту, чтение mapping, арифметика без деления, сравнения, логика.
+// нет — деление и остаток (ошибка при нулевом делителе) и любые вызовы.
+// всё незнакомое считаем небезопасным
+bool CodeGen::isSafeToSpeculate(const ast::Expr& e) {
+    using namespace ast;
+    switch (e.kind) {
+        case ExprKind::NumberLit:
+        case ExprKind::BoolLit:
+        case ExprKind::Ident:
+            return true;
+        case ExprKind::Member:
+            return isSafeToSpeculate(*static_cast<const MemberExpr&>(e).base);
+        case ExprKind::Unary:
+            return isSafeToSpeculate(*static_cast<const UnaryExpr&>(e).operand);
+        case ExprKind::Index: {
+            const auto& i = static_cast<const IndexExpr&>(e);
+            return isSafeToSpeculate(*i.base) && isSafeToSpeculate(*i.index);
+        }
+        case ExprKind::Binary: {
+            const auto& b = static_cast<const BinaryExpr&>(e);
+            if (b.op == BinOp::Div || b.op == BinOp::Mod) return false;
+            return isSafeToSpeculate(*b.lhs) && isSafeToSpeculate(*b.rhs);
+        }
+        case ExprKind::Call:
+        case ExprKind::LowLevelCall:
+        case ExprKind::Cond:
+            return false;
+    }
+    return false;
+}
+
+// сокращённое вычисление, как в Solidity: в `a && b` операнд b вычисляется, только
+// если a истинно, в `a || b` — только если a ложно. иначе выражение вида
+// `d != 0 && x / d > 1` выполнило бы деление на ноль, которого в исходной программе нет.
+//
+//   <текущий блок>:  br a, rhs, end      (для ||: br a, end, rhs)
+//   rhs:             b = ...; br end
+//   end:             phi [false|true из текущего блока], [b из rhs]
+llvm::Value* CodeGen::emitShortCircuit(const ast::BinaryExpr& b) {
+    const bool isAnd = (b.op == ast::BinOp::AndAnd);
+    auto* i1 = llvm::Type::getInt1Ty(*ctx_);
+    // Sema гарантирует bool, но заглушки агрегатов могут вернуть более широкое целое
+    auto toBool = [&](llvm::Value* v) -> llvm::Value* {
+        if (v->getType()->isIntegerTy(1)) return v;
+        return builder_->CreateICmpNE(v, llvm::ConstantInt::get(v->getType(), 0), "tobool");
+    };
+
+    auto* L = emitExpr(*b.lhs);
+    if (!L) return nullptr;
+    L = toBool(L);
+    auto* lhsEndBB = builder_->GetInsertBlock();   // левый операнд сам мог создать блоки
+
+    auto* rhsBB = llvm::BasicBlock::Create(*ctx_, isAnd ? "and.rhs" : "or.rhs", currentFn_);
+    auto* endBB = llvm::BasicBlock::Create(*ctx_, isAnd ? "and.end" : "or.end", currentFn_);
+    if (isAnd) builder_->CreateCondBr(L, rhsBB, endBB);
+    else       builder_->CreateCondBr(L, endBB, rhsBB);
+
+    builder_->SetInsertPoint(rhsBB);
+    auto* R = emitExpr(*b.rhs);
+    if (!R) return nullptr;
+    R = toBool(R);
+    auto* rhsEndBB = builder_->GetInsertBlock();
+    builder_->CreateBr(endBB);
+
+    builder_->SetInsertPoint(endBB);
+    auto* phi = builder_->CreatePHI(i1, 2, isAnd ? "and" : "or");
+    // пришли в end мимо rhs: для && результат false, для || — true
+    phi->addIncoming(llvm::ConstantInt::getBool(*ctx_, !isAnd), lhsEndBB);
+    phi->addIncoming(R, rhsEndBB);
+    return phi;
+}
+
 llvm::Value* CodeGen::emitStateLoad(int slot, ast::TypeKind k) {
     auto* i256 = llvm::IntegerType::get(*ctx_, 256);
     auto* ptr  = storageSlotPtr(slot);
@@ -273,6 +347,10 @@ llvm::Value* CodeGen::emitExpr(const ast::Expr& e) {
         }
         case ExprKind::Binary: {
             const auto& b = static_cast<const BinaryExpr&>(e);
+            // && и ||: если правый операнд может завершиться ошибкой или имеет побочный
+            // эффект, его нельзя вычислять безусловно — нужны отдельные блоки
+            if ((b.op == BinOp::AndAnd || b.op == BinOp::OrOr) && !isSafeToSpeculate(*b.rhs))
+                return emitShortCircuit(b);
             auto* L = emitExpr(*b.lhs);
             auto* R = emitExpr(*b.rhs);
             if (!L || !R) return nullptr;
@@ -289,7 +367,10 @@ llvm::Value* CodeGen::emitExpr(const ast::Expr& e) {
                 case BinOp::Gt:    return builder_->CreateICmpUGT(L, R, "ugt");
                 case BinOp::LtEq:  return builder_->CreateICmpULE(L, R, "ule");
                 case BinOp::GtEq:  return builder_->CreateICmpUGE(L, R, "uge");
-                // mvp: && и || без short-circuit — операнды чистые, Sema гарантирует bool
+                // сюда попадают только && и || с безопасным правым операндом: его
+                // вычисление заранее не меняет результат, поэтому хватает побитовой операции.
+                // такая форма ещё и удобнее анализатору: проверка внутри require(a && b)
+                // остаётся в одном блоке
                 case BinOp::AndAnd: return builder_->CreateAnd(L, R, "and");
                 case BinOp::OrOr:   return builder_->CreateOr(L, R, "or");
             }
