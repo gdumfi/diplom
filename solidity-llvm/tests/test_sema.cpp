@@ -366,3 +366,38 @@ TEST(Sema, MappingLocalRejected) {
         "  function f() public { mapping(address => uint256) m = m; }"
         "}"));
 }
+
+// структурная печать дерева: до sema — только форма, после — типы и ячейки
+TEST(AST, DumpTreeShowsResolvedTypesAndSlots) {
+    const char* src =
+        "contract C {\n"
+        "  uint256 public value;\n"
+        "  address public owner;\n"
+        "  function f(uint256 d) public returns (uint256) {\n"
+        "    require(msg.sender == owner);\n"
+        "    value = value + d;\n"
+        "    return value;\n"
+        "  }\n"
+        "}\n";
+    solc::DiagnosticEngine d;
+    solc::Lexer lex(src, d);
+    solc::Parser p(lex, d);
+    auto c = p.parseContract();
+    ASSERT_TRUE(c.has_value());
+
+    std::ostringstream before;
+    solc::ast::dumpTree(*c, before);
+    EXPECT_NE(before.str().find("Ident owner\n"), std::string::npos);   // типа ещё нет
+
+    solc::sema::SemanticAnalyzer sa(d);
+    ASSERT_TRUE(sa.analyze(*c));
+
+    std::ostringstream after;
+    solc::ast::dumpTree(*c, after);
+    const std::string out = after.str();
+    EXPECT_NE(out.find("StateVar owner : address [slot 1]"), std::string::npos);
+    EXPECT_NE(out.find("Binary '==' : bool"), std::string::npos);
+    EXPECT_NE(out.find("Ident owner : address [state, slot 1]"), std::string::npos);
+    EXPECT_NE(out.find("Ident d : uint256 [param]"), std::string::npos);
+    EXPECT_NE(out.find("Binary '+' : uint256"), std::string::npos);
+}
