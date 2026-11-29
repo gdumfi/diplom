@@ -31,6 +31,8 @@ class Case:
 
 def _uint(rng, pool):
     r = rng.random()
+    if r < 0.08:
+        return 0                      # ноль отдельно: делители, пустые балансы
     if r < 0.45:
         return rng.choice(pool)
     if r < 0.80:
