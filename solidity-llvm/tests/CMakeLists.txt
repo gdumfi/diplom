@@ -9,6 +9,7 @@ add_executable(unit_tests
     test_pattern_detectors.cpp
     test_reporter.cpp
     test_klee.cpp
+    test_exec.cpp
     test_inheritance.cpp
 )
 target_compile_definitions(unit_tests PRIVATE
