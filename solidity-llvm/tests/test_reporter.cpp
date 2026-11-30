@@ -157,6 +157,29 @@ TEST(PocGenerator, ForkReentrancyTargetsDeployedVictim) {
     EXPECT_EQ(poc.find("new Vault("), std::string::npos);              // НЕ деплоим локально
 }
 
+// уязвимая функция сама принимает ETH (ставка на аукционе): отдельного депозита нет,
+// атакующий вносит средства её же вызовом и повторно входит из receive()
+TEST(PocGenerator, PayableVulnFunctionIsSelfFunded) {
+    solc::report::Finding f;
+    f.rule = "reentrancy"; f.severity = "HIGH"; f.function = "makeBid"; f.vulnPayable = true;
+    solc::report::ForkConfig fork;
+    fork.enabled = true; fork.victim = "0xABCD"; fork.forkBlock = "19213946";
+    solc::report::PocGenerator pg;
+    std::string poc = pg.generateReentrancy("Game", f, {}, fork);
+
+    EXPECT_NE(poc.find("function makeBid() external payable;"), std::string::npos);
+    EXPECT_NE(poc.find("target.makeBid{value: stake}()"), std::string::npos);
+    EXPECT_NE(poc.find("target.makeBid{value: msg.value / 2}()"), std::string::npos);
+    EXPECT_NE(poc.find("MAX_DEPTH"), std::string::npos);                // стек вызовов ограничен
+    EXPECT_NE(poc.find("assertGt(address(attacker).balance, STAKE"), std::string::npos);
+
+    // при найденной функции-депозите шаблон прежний
+    f.fundingFunction = "deposit";
+    std::string classic = pg.generateReentrancy("Game", f, {}, fork);
+    EXPECT_EQ(classic.find("MAX_DEPTH"), std::string::npos);
+    EXPECT_NE(classic.find("target.deposit{value: msg.value}()"), std::string::npos);
+}
+
 // форк-режим access-control PoC
 TEST(PocGenerator, ForkAccessControlTargetsDeployedVictim) {
     solc::report::Finding f;

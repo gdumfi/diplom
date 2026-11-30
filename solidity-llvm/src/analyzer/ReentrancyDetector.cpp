@@ -586,6 +586,7 @@ report::Findings ReentrancyDetector::analyze(const llvm::Module& m) {
                 // реальные ABI-типы из !scsa.abi (uint128/bytes32/…) — верный селектор;
                 // fallback на вывод из llvm-типа для legacy-фронтенда
                 f.vulnParamCount = static_cast<int>(fn.arg_size());
+                f.vulnPayable    = usesMsgValue(fn);
                 if (auto abi = trace::functionParamAbiTypes(fn); !abi.empty())
                     f.vulnParamTypes = abi;
                 else
