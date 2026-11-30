@@ -490,6 +490,7 @@ int Driver::run(const CompileOptions& opts) {
     // точку входа берём из явного --klee-entry или из первой HIGH reentrancy-находки
     if (opts.emitKlee) {
         const bool acMode = (opts.kleeMode == "access-control");
+        bool kleeEmitted = false;
         for (auto& mod : mods) {
             std::string entry = opts.kleeEntry;
             int effectSlot = opts.kleeSlot;       // reentrancy: слот-эффект; access-control: privSlot
@@ -522,6 +523,10 @@ int Driver::run(const CompileOptions& opts) {
                 }
             }
             if (entry.empty()) continue;   // в этом контракте нечего подтверждать
+            // файл с несколькими контрактами (базовый + наследник): функция есть не в каждом
+            // модуле. модуль без неё пропускаем, а не считаем ошибкой
+            if (const auto* ef = mod->getFunction(entry); !ef || ef->isDeclaration()) continue;
+            kleeEmitted = true;
             klee::KleeLowering low;
             auto km = low.lower(*mod, entry, effectSlot,
                                 acMode ? klee::Mode::AccessControl : klee::Mode::Reentrancy,
@@ -538,6 +543,10 @@ int Driver::run(const CompileOptions& opts) {
             } else {
                 std::cout << ir;
             }
+        }
+        if (!opts.kleeEntry.empty() && !kleeEmitted) {
+            std::cerr << "error: функция '" << opts.kleeEntry << "' не найдена ни в одном контракте\n";
+            return 1;
         }
     }
 
