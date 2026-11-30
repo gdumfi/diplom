@@ -6,6 +6,7 @@
 
 set -u
 MAXTIME="${KLEE_MAXTIME:-60s}"
+HARD=$(( ${MAXTIME%s} + 60 ))
 now() { date +%s.%N; }
 
 for ll in *.ll; do
@@ -14,10 +15,12 @@ for ll in *.ll; do
     t0=$(now)
     if ! llvm-as "$ll" -o "$base.bc" 2>/dev/null; then verdict=ERR
     else
-        out="$(klee --output-dir="out.$base" --max-time="$MAXTIME" \
-                    --exit-on-error-type=Assert "$base.bc" 2>&1)"
+        # --max-time не прерывает уже начатый запрос к решателю, поэтому время запроса
+        # ограничено отдельно, а весь запуск — командой timeout
+        out="$(timeout -k 5 "$HARD" klee --output-dir="out.$base" --max-time="$MAXTIME" \
+                    --max-solver-time=20s --exit-on-error-type=Assert "$base.bc" 2>&1)"; rc=$?
         if   echo "$out" | grep -q "ERROR.*reentrancy"; then verdict=CONFIRMED
-        elif echo "$out" | grep -q "HaltTimer";         then verdict=TIMEOUT
+        elif [ "$rc" -ge 124 ] || echo "$out" | grep -q "HaltTimer"; then verdict=TIMEOUT
         else verdict=clean; fi
     fi
     t1=$(now)
