@@ -71,6 +71,10 @@ private:
     bool         calleeWritesState(const JObj& calleeMemberAccess);
     void         emitBlockLike(const JVal* node);          // Block | одиночный statement | null
     void         emitRequire(const JObj& condExpr);        // require/assert -> branch+revert
+    // сложение/вычитание беззнаковых с проверкой переполнения (Solidity 0.8: Panic 0x11 ->
+    // revert); внутри unchecked { } и для знаковых типов — обычная операция
+    llvm::Value* emitAddSub(bool isAdd, llvm::Value* L, llvm::Value* R,
+                            llvm::StringRef typeStr, const char* name);
     void         storeToLValue(const JObj& lhs, llvm::Value* val);
     llvm::Value* emitAssignment(const JObj& a);
     llvm::Value* emitFunctionCall(const JObj& c);
@@ -130,6 +134,7 @@ private:
     std::vector<const JObj*> curMods_;   // модификаторы текущей функции (для emitWithModifiers)
     llvm::Function* currentFn_ = nullptr;
     int exprDepth_ = 0;
+    int uncheckedDepth_ = 0;   // вложенность блоков unchecked { } в текущей точке
 
     std::unique_ptr<llvm::DIBuilder> dib_;
     llvm::DIFile*        diFile_ = nullptr;

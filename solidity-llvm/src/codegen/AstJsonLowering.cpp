@@ -346,8 +346,8 @@ llvm::Value* AstJsonLowering::emitExpr(const JObj& e) {
         if (op == "&&") { matchWidths(*builder_, L, R); return builder_->CreateAnd(L, R, "and"); }
         if (op == "||") { matchWidths(*builder_, L, R); return builder_->CreateOr(L, R, "or"); }
         matchWidths(*builder_, L, R);
-        if (op == "+")  return builder_->CreateAdd(L, R, "add");
-        if (op == "-")  return builder_->CreateSub(L, R, "sub");
+        if (op == "+")  return emitAddSub(true,  L, R, typeStrOf(e), "add");
+        if (op == "-")  return emitAddSub(false, L, R, typeStrOf(e), "sub");
         if (op == "*")  return builder_->CreateMul(L, R, "mul");
         if (op == "/")  return builder_->CreateUDiv(L, R, "udiv");
         if (op == "%")  return builder_->CreateURem(L, R, "urem");
@@ -375,8 +375,7 @@ llvm::Value* AstJsonLowering::emitExpr(const JObj& e) {
         if (op == "++" || op == "--") {
             // read-modify-write на lvalue: V текущее, пишем V±1
             auto* one = llvm::ConstantInt::get(V->getType(), 1);
-            auto* nv = op == "++" ? builder_->CreateAdd(V, one, "inc")
-                                  : builder_->CreateSub(V, one, "dec");
+            auto* nv = emitAddSub(op == "++", V, one, typeStrOf(e), op == "++" ? "inc" : "dec");
             if (const auto* sub = e.getObject("subExpression")) storeToLValue(*sub, nv);
             return strField(e, "prefix") == "true" ? nv : V;
         }
@@ -483,8 +482,8 @@ llvm::Value* AstJsonLowering::emitAssignment(const JObj& a) {
         auto* cur = emitExpr(*lhs);
         if (!cur) return nullptr;
         matchWidths(*builder_, cur, val);
-        if      (op == "+=") val = builder_->CreateAdd(cur, val, "addeq");
-        else if (op == "-=") val = builder_->CreateSub(cur, val, "subeq");
+        if      (op == "+=") val = emitAddSub(true,  cur, val, typeStrOf(*lhs), "addeq");
+        else if (op == "-=") val = emitAddSub(false, cur, val, typeStrOf(*lhs), "subeq");
         else if (op == "*=") val = builder_->CreateMul(cur, val, "muleq");
         else if (op == "/=") val = builder_->CreateUDiv(cur, val, "diveq");
         else                 val = builder_->CreateAdd(cur, val, "opeq");
@@ -884,6 +883,26 @@ void AstJsonLowering::emitRequire(const JObj& condExpr) {
     builder_->SetInsertPoint(okBB);
 }
 
+llvm::Value* AstJsonLowering::emitAddSub(bool isAdd, llvm::Value* L, llvm::Value* R,
+                                         llvm::StringRef typeStr, const char* name) {
+    auto* res = isAdd ? builder_->CreateAdd(L, R, name) : builder_->CreateSub(L, R, name);
+    // проверка нужна только беззнаковым вне unchecked; для констант её свернул бы сам solc
+    if (uncheckedDepth_ > 0 || !typeStr.starts_with("uint")) return res;
+    if (llvm::isa<llvm::Constant>(L) && llvm::isa<llvm::Constant>(R)) return res;
+    // a + b переполнилось <=> сумма меньше слагаемого; a - b <=> a < b
+    auto* ok = isAdd ? builder_->CreateICmpUGE(res, L, "arith.nowrap")
+                     : builder_->CreateICmpUGE(L, R, "arith.nowrap");
+    if (llvm::isa<llvm::Constant>(ok)) return res;
+    auto* okBB   = llvm::BasicBlock::Create(*ctx_, "arith.ok",       currentFn_);
+    auto* failBB = llvm::BasicBlock::Create(*ctx_, "arith.overflow", currentFn_);
+    builder_->CreateCondBr(ok, okBB, failBB);
+    builder_->SetInsertPoint(failBB);
+    builder_->CreateCall(intr_.revert, {});
+    builder_->CreateUnreachable();
+    builder_->SetInsertPoint(okBB);
+    return res;
+}
+
 // -------- инструкции --------
 
 void AstJsonLowering::emitBlockLike(const JVal* node) {
@@ -891,9 +910,12 @@ void AstJsonLowering::emitBlockLike(const JVal* node) {
     const auto* o = node->getAsObject();
     if (!o) return;
     if (nodeType(*o) == "Block" || nodeType(*o) == "UncheckedBlock") {
+        const bool unchecked = (nodeType(*o) == "UncheckedBlock");
+        if (unchecked) ++uncheckedDepth_;
         if (const auto* sts = o->getArray("statements"))
             for (const auto& s : *sts)
                 if (const auto* so = s.getAsObject()) emitStmt(*so);
+        if (unchecked) --uncheckedDepth_;
     } else {
         emitStmt(*o);
     }
@@ -905,9 +927,12 @@ void AstJsonLowering::emitStmt(const JObj& s) {
     auto nt = nodeType(s);
 
     if (nt == "Block" || nt == "UncheckedBlock") {
+        const bool unchecked = (nt == "UncheckedBlock");
+        if (unchecked) ++uncheckedDepth_;
         if (const auto* sts = s.getArray("statements"))
             for (const auto& st : *sts)
                 if (const auto* so = st.getAsObject()) emitStmt(*so);
+        if (unchecked) --uncheckedDepth_;
         return;
     }
     if (nt == "ExpressionStatement") {
