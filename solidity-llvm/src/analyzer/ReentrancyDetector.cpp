@@ -377,6 +377,53 @@ std::unordered_set<int> valueRelevantSlots(const llvm::CallInst* call) {
     return slots;
 }
 
+
+// параметры функции, от которых зависит значение v (обратный срез до Argument).
+// локальные переменные до mem2reg лежат в alloca — идём через записи в неё
+void collectParamsBackward(const llvm::Value* v, std::unordered_set<unsigned>& params,
+                           std::unordered_set<const llvm::Value*>& seen, int depth = 0) {
+    if (!v || depth > 64 || !seen.insert(v).second) return;
+    if (auto* arg = llvm::dyn_cast<llvm::Argument>(v)) { params.insert(arg->getArgNo()); return; }
+    if (auto* ld = llvm::dyn_cast<llvm::LoadInst>(v)) {
+        if (auto* slotVar = llvm::dyn_cast<llvm::AllocaInst>(ld->getPointerOperand()))
+            for (const auto* u : slotVar->users())
+                if (auto* st = llvm::dyn_cast<llvm::StoreInst>(u))
+                    collectParamsBackward(st->getValueOperand(), params, seen, depth + 1);
+        return;
+    }
+    if (auto* inst = llvm::dyn_cast<llvm::Instruction>(v))
+        for (const auto& op : inst->operands())
+            collectParamsBackward(op.get(), params, seen, depth + 1);
+}
+
+// слоты, из которых берётся СУММА, отправляемая внутренним вызовом-триггером:
+// в callee находим внешние вызовы с ETH-value, выясняем, от каких параметров зависит
+// value, и срезаем назад соответствующие аргументы в точке вызова. пример:
+// _sendEther(bidAddress, bidEther) → слот bidEther (а не bidAddress — это адресат).
+// пустое множество = не определили (внешний вызов, нет value, сумма не из storage)
+std::unordered_set<int> amountSlotsOfInternalCall(const llvm::CallInst* call) {
+    std::unordered_set<int> slots;
+    const llvm::Function* callee = call->getCalledFunction();
+    if (!callee || callee->isDeclaration()) return slots;
+    std::unordered_set<unsigned> params;
+    for (const auto& bb : *callee)
+        for (const auto& inst : bb) {
+            const auto* ext = asExternalCall(inst);
+            if (!ext || !ext->getCalledFunction() ||
+                ext->getCalledFunction()->getName() != "scsa.external_call" ||
+                ext->arg_size() < 2)
+                continue;
+            std::unordered_set<const llvm::Value*> seen;
+            collectParamsBackward(ext->getArgOperand(1), params, seen);
+        }
+    for (unsigned i : params) {
+        if (i >= call->arg_size()) continue;
+        std::unordered_set<const llvm::Value*> seen;
+        collectSlotsBackward(call->getArgOperand(i), slots, seen);
+    }
+    return slots;
+}
+
 }  // namespace
 
 report::Findings ReentrancyDetector::analyze(const llvm::Module& m) {
@@ -503,7 +550,19 @@ report::Findings ReentrancyDetector::analyze(const llvm::Module& m) {
                 sendsValue = false;   // внутренний вызов — value неизвестно, не фильтруем
             }
 
-            for (const auto* store : stores) {
+            // порядок перебора записей: сначала запись в слот, из которого взята
+            // отправляемая сумма (её повторная выплата и есть ущерб), затем остальные.
+            // набор находок не меняется — уточняется только слот-эффект и строка
+            std::vector<const llvm::StoreInst*> ordered;
+            {
+                const auto amount = amountSlotsOfInternalCall(call);
+                for (const auto* st : stores)
+                    if (amount.count(storageSlotOf(st))) ordered.push_back(st);
+                for (const auto* st : stores)
+                    if (!amount.count(storageSlotOf(st))) ordered.push_back(st);
+            }
+
+            for (const auto* store : ordered) {
                 if (!storeReachableAfterCall(call, store)) continue;
 
                 // если функция под guard-ом, запись в слот самого флага после

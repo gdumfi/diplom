@@ -384,6 +384,31 @@ TEST(Analyzer, InternalCallReentrancy) {
     EXPECT_TRUE(high);
 }
 
+// слот-эффект находки — ячейка, из которой взята отправляемая сумма (bid), а не
+// первая по порядку запись после вызова (bidder). от этого слота строится оракул KLEE:
+// «выплачено больше, чем лежало в ячейке». паттерн инцидента Game (возврат ставки)
+TEST(Analyzer, EffectSlotIsAmountSourceOfInternalSend) {
+    auto b = build(
+        "contract Auction {"
+        "  address bidder;"          // слот 0
+        "  uint256 bid;"             // слот 1
+        "  function sendEther(address to, uint256 amount) public {"
+        "    to.call{value: amount}(\"\");"
+        "  }"
+        "  function makeBid(uint256 v) public {"
+        "    require(v > bid);"
+        "    sendEther(bidder, bid);"   // возврат прежней ставки
+        "    bidder = msg.sender;"      // первая запись после вызова — адресат
+        "    bid = v;"                  // запись в слот суммы
+        "  } }");
+    ASSERT_TRUE((bool)b);
+    solc::analyzer::ReentrancyDetector det;
+    int slot = -1;
+    for (const auto& f : det.analyze(*b.mod))
+        if (f.severity == "HIGH" && f.function == "makeBid") slot = f.storageSlot;
+    EXPECT_EQ(slot, 1);
+}
+
 // регресс (Этап 4.5, storage-ссылка): honeypot PrivateBank — `var acc = Acc[msg.sender]`
 // это storage-ссылка старого Solidity, поэтому `acc.balance -= _am` ПОСЛЕ внешнего вызова
 // пишет в storage → reentrancy. без моделирования алиаса был бы ложный негатив
