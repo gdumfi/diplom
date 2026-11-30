@@ -1,0 +1,47 @@
+рабочий каталог: /tmp/game
+
+== [1/5] адрес → исходник → анализ ==
+explorer не дал исходник (Missing/Invalid API Key — задай ETHERSCAN_API_KEY); получено с Sourcify: Game (solc 0.8.23)
+получен исходник Game (0x52d69c67536f55EfEfe02941868e5e762538dBD6, chain 1), файлов: 7, 14121 байт, solc 0.8.23
+[HIGH] reentrancy — функция 'claim', строка 273
+    внешний вызов происходит до записи в storage (слот 1165): нарушение checks-effects-interactions, возможна повторная входимость (reentrancy)
+[HIGH] reentrancy — функция 'makeBid', строка 238
+    внешний вызов происходит до записи в storage (слот 1161): нарушение checks-effects-interactions, возможна повторная входимость (reentrancy)
+[HIGH] reentrancy — функция 'claimNft', строка 254
+    внешний вызов происходит до записи в storage (слот 1163): нарушение checks-effects-interactions, возможна повторная входимость (reentrancy)
+
+Найдено находок: 3
+
+== [2/5] понижение в модуль KLEE (слот-эффект берётся из находки) ==
+модуль: /tmp/game/klee/m.ll (1434 символьных объектов)
+
+== [3/5] KLEE: достижим ли путь, где выплачено больше, чем лежало и внесено ==
+KLEE: ERROR: (location information missing) reentrancy: funds sent exceed contract balance
+KLEE: done: total instructions = 10204
+KLEE: done: completed paths = 7
+KLEE: done: partially completed paths = 4
+KLEE: done: generated tests = 8
+контрпример KLEE: storage[1161] = 1329227995784915872903807060280344576 wei, msg.value = 67499859160952759170896452279861248 wei
+
+== [4/5] генерация PoC для форка ==
+PoC записан: GameReentrancyPoC.t.sol
+
+== [5/5] forge test на форке основной сети, блок 19213946 ==
+Compiling 20 files with Solc 0.8.39
+Solc 0.8.39 finished in 638.20ms
+Compiler run successful!
+
+Ran 1 test for test/GameReentrancyPoC.t.sol:GameReentrancyForkTest
+[PASS] test_ReentrancyDrainsVictim() (gas: 1211878)
+Logs:
+  victim before: 30.855246088078410720
+  victim after: 9.851571088078410741
+  attacker after: 21.999999999999999978
+  reentrancy depth: 64
+
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 964.09ms (328.50ms CPU time)
+
+Ran 1 test suite in 965.53ms (964.09ms CPU time): 1 tests passed, 0 failed, 0 skipped (1 total tests)
+
+РЕЗУЛЬТАТ: конвейер пройден — находка подтверждена KLEE и воспроизведена на форке.
+
