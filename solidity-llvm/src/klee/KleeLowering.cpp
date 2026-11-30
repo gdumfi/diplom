@@ -1,5 +1,6 @@
 #include "solc/klee/KleeLowering.h"
 
+#include <set>
 #include <vector>
 
 #include <llvm/IR/Constants.h>
@@ -56,6 +57,27 @@ long scanMaxSlot(llvm::Module& m) {
     return maxSlot;
 }
 
+
+// читает ли функция msg.value — сама или через вызываемые внутренние функции.
+// признак payable: каждый заход в неё приносит контракту msg.value
+bool readsMsgValue(const llvm::Function& fn) {
+    std::vector<const llvm::Function*> work{&fn};
+    std::set<const llvm::Function*> seen;
+    while (!work.empty()) {
+        const llvm::Function* cur = work.back();
+        work.pop_back();
+        if (!seen.insert(cur).second) continue;
+        for (const auto& bb : *cur)
+            for (const auto& inst : bb) {
+                const auto* call = llvm::dyn_cast<llvm::CallInst>(&inst);
+                if (!call || !call->getCalledFunction()) continue;
+                const llvm::Function* callee = call->getCalledFunction();
+                if (callee->getName() == "evm.msg_value") return true;
+                if (!callee->isDeclaration()) work.push_back(callee);
+            }
+    }
+    return false;
+}
 }  // namespace
 
 std::unique_ptr<llvm::Module> KleeLowering::lower(const llvm::Module& src,
@@ -101,6 +123,14 @@ std::unique_ptr<llvm::Module> KleeLowering::lower(const llvm::Module& src,
     auto* totalSentG = new llvm::GlobalVariable(
         *m, i256, false, llvm::GlobalValue::InternalLinkage,
         llvm::ConstantInt::get(i256, 0), "scsa.total_sent");
+
+    // сумма, внесённая самим атакующим (msg.value каждого захода в payable-функцию).
+    // возврат собственного взноса — не кража: без этой поправки оракул срабатывал
+    // и на корректном аукционе, где повторный вход получает назад только свою ставку
+    auto* totalReceivedG = new llvm::GlobalVariable(
+        *m, i256, false, llvm::GlobalValue::InternalLinkage,
+        llvm::ConstantInt::get(i256, 0), "scsa.total_received");
+    const bool targetPayable = readsMsgValue(*target);
 
     // флаг «привилегированный слот записан» — для access-control оракула (ставится в 1
     // при каждой записи в privSlot=effectSlot). после вызова оракул проверяет, что запись
@@ -282,6 +312,11 @@ std::unique_ptr<llvm::Module> KleeLowering::lower(const llvm::Module& src,
 
         llvm::IRBuilder<> rb(reenterBB);
         rb.CreateStore(rb.CreateAdd(depth, llvm::ConstantInt::get(i32, 1)), depthG);
+        if (targetPayable) {                            // повторный заход тоже вносит msg.value
+            auto* got = rb.CreateLoad(i256, totalReceivedG, "received");
+            auto* mv  = rb.CreateLoad(i256, gValue, "reenter.value");
+            rb.CreateStore(rb.CreateAdd(got, mv, "received.add"), totalReceivedG);
+        }
         rb.CreateCall(target, symbolicArgsFor(rb, target, "reenter.arg"));
         rb.CreateStore(depth, depthG);                  // восстанавливаем глубину
         rb.CreateBr(contBB);
@@ -337,6 +372,8 @@ std::unique_ptr<llvm::Module> KleeLowering::lower(const llvm::Module& src,
             ownerSnapshot = v;   // owner на входе (до вызова)
     }
 
+    if (targetPayable)
+        b.CreateStore(b.CreateLoad(i256, gValue, "entry.value"), totalReceivedG);
     b.CreateCall(target, symbolicArgsFor(b, target, "arg"));
 
     // оракул: условие срабатывания (bug) зависит от класса уязвимости
@@ -359,7 +396,8 @@ std::unique_ptr<llvm::Module> KleeLowering::lower(const llvm::Module& src,
         errMsg = "access-control: privileged state changed by non-owner";
         errSuf = "access-control";
     } else {
-        // оракул кражи: наружу ушло больше исходного баланса-слота → reentrancy достижима.
+        // оракул кражи: наружу ушло больше исходного баланса-слота и собственных взносов
+        // атакующего → reentrancy достижима.
         // СОУНДНОСТЬ (проверено эмпирически, не дельта-инвариантом): при корректном CEI
         // списание-ДО-вызова ограничивает реентрантную сумму (require видит уменьшенный
         // баланс) → total_sent ≤ snapshot → молчит; при эффекте-ПОСЛЕ-вызова require в
@@ -367,7 +405,11 @@ std::unique_ptr<llvm::Module> KleeLowering::lower(const llvm::Module& src,
         // (дельта-инвариант snapshot−final здесь НЕВЕРЕН: в old-Solidity баланс underflow'ит,
         // суммарное списание == total_sent, что маскирует кражу — см. HISTORY 2026-07-11.)
         auto* sent = b.CreateLoad(i256, totalSentG, "total.sent");
-        bug = b.CreateICmpUGT(sent, initialTotal, "stolen");
+        // порог = исходный баланс-слот + внесённое атакующим за все заходы (обе величины
+        // ограничены 2^128, переполнения i256 нет)
+        auto* received = b.CreateLoad(i256, totalReceivedG, "total.received");
+        auto* limit = b.CreateAdd(initialTotal, received, "limit");
+        bug = b.CreateICmpUGT(sent, limit, "stolen");
         errMsg = "reentrancy: funds sent exceed contract balance";
         errSuf = "reentrancy";
     }

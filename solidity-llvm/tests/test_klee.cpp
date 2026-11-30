@@ -145,6 +145,36 @@ TEST(Klee, TheftOracle) {
     EXPECT_TRUE(hasViolation);
 }
 
+static int countStoresTo(const llvm::Module& m, llvm::StringRef global) {
+    int n = 0;
+    for (auto& f : m)
+        for (auto& bb : f)
+            for (auto& inst : bb)
+                if (auto* st = llvm::dyn_cast<llvm::StoreInst>(&inst))
+                    if (st->getPointerOperand()->getName() == global) n++;
+    return n;
+}
+
+// payable-функция: каждый заход (внешний и повторный) приносит msg.value, и оракул
+// вычитает эти взносы из «украденного». у не-payable функции взносов нет
+TEST(Klee, OracleAccountsForAttackerDeposits) {
+    auto bid = lowerKlee(
+        "contract Auction {"
+        "  address bidder; uint256 bid;"
+        "  function makeBid() public {"
+        "    require(msg.value > bid);"
+        "    bidder.call{value: bid}(\"\");"
+        "    bidder = msg.sender; bid = msg.value;"
+        "  } }", "makeBid");
+    ASSERT_TRUE((bool)bid);
+    EXPECT_FALSE(llvm::verifyModule(*bid.mod, nullptr));
+    EXPECT_EQ(countStoresTo(*bid.mod, "scsa.total_received"), 2);   // вход + повторный вход
+
+    auto vault = lowerKlee(kVault, "withdraw");
+    ASSERT_TRUE((bool)vault);
+    EXPECT_EQ(countStoresTo(*vault.mod, "scsa.total_received"), 0);
+}
+
 // access-control: понижение в режиме Mode::AccessControl даёт валидный модуль с флагом
 // priv_written и оракулом non-owner (символьное подтверждение денежной ставки #1, $953M)
 TEST(Klee, AccessControlLowers) {
