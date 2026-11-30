@@ -4,6 +4,7 @@ add_library(solc_core STATIC
     analyzer/IRTrace.cpp
     analyzer/PatternDetectors.cpp
     analyzer/ReentrancyDetector.cpp
+    analyzer/TrustModel.cpp
     ast/AST.cpp
     ast/AstPrinter.cpp
     codegen/AstJsonLowering.cpp

@@ -1,0 +1,37 @@
+файл                       истина  анализатор  KLEE            конвейер        предел модели
+01_cei_scalar_safe         safe    -           clean           -               -
+01_cei_scalar_vuln         vuln    HIGH        CONFIRMED       CONFIRMED       -
+02_cei_mapping_safe        safe    -           clean           -               -
+02_cei_mapping_vuln        vuln    HIGH        CONFIRMED       CONFIRMED       -
+03_partial_checked_safe    safe    HIGH (FP)   clean           -               -
+03_partial_unchecked_vuln  vuln    HIGH        CONFIRMED       CONFIRMED       -
+04_mutex_bool_safe         safe    -           clean           -               -
+04_mutex_bool_vuln         vuln    HIGH        CONFIRMED       CONFIRMED       -
+05_mutex_status_safe       safe    -           clean           -               -
+05_mutex_status_vuln       vuln    - (FN)      CONFIRMED       - (FN)          -
+06_mutex_modifier_safe     safe    -           clean           -               -
+06_mutex_modifier_vuln     vuln    HIGH        CONFIRMED       CONFIRMED       -
+07_cross_function_safe     safe    -           clean           -               -
+07_cross_function_vuln     vuln    - (FN)      clean (FN)      - (FN)          модель повторно входит только в ту же функцию
+08_pull_payment_safe       safe    -           clean           -               -
+09_auction_refund_safe     safe    -           clean           -               -
+09_auction_refund_vuln     vuln    HIGH        CONFIRMED       CONFIRMED       -
+10_claim_once_safe         safe    -           clean           -               -
+10_claim_once_vuln         vuln    HIGH        CONFIRMED       CONFIRMED       -
+11_refund_excess_safe      safe    HIGH (FP)   clean           -               -
+12_zero_value_hook_safe    safe    -           clean           -               -
+13_unrelated_effect_safe   safe    -           clean           -               -
+14_struct_cei_safe         safe    -           clean           -               -
+14_struct_cei_vuln         vuln    HIGH        CONFIRMED       CONFIRMED       -
+15_inherited_guard_safe    safe    -           clean           -               -
+16_transfer_stipend_safe   safe    -           clean           -               -
+17_owner_only_safe         safe    HIGH (FP)   clean           -               -
+18_trusted_recipient_safe  safe    HIGH (FP)   clean           -               -
+19_external_flag_safe      safe    HIGH (FP)   CONFIRMED (FP)  CONFIRMED (FP)  состояние внешнего контракта в модели не хранится
+
+безопасных: 19, уязвимых: 10
+
+                              ложных на безопасных  пропущено уязвимых
+анализатор                    5 из 19               2 из 10
+KLEE принудительно            1 из 19               1 из 10
+конвейер (анализатор и KLEE)  1 из 19               2 из 10

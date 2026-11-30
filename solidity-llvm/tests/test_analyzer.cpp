@@ -5,6 +5,7 @@
 
 #include "solc/analyzer/ReentrancyDetector.h"
 #include "solc/analyzer/AnalysisPrep.h"
+#include "solc/analyzer/TrustModel.h"
 #include "solc/codegen/CodeGen.h"
 #include "solc/lexer/Lexer.h"
 #include "solc/parser/Parser.h"
@@ -504,4 +505,43 @@ TEST(Analyzer, OpaqueStoreBeforeCallClean) {
     for (const auto& f : det.analyze(*b.mod))
         if (f.rule == "reentrancy") any = true;
     EXPECT_FALSE(any);
+}
+
+// модель атакующего: ячейка, заданная только при развёртывании или меняемая только
+// владельцем, доверенная; ячейка, в которую пишет открытая функция, — нет
+TEST(TrustModel, OwnerAndTreasuryTrustedBidderNot) {
+    auto b = build(
+        "contract C {"
+        "  address owner;"       // слот 0: меняет только владелец
+        "  address treasury;"    // слот 1: записей нет (задаётся при развёртывании)
+        "  address bidder;"      // слот 2: пишет любой
+        "  uint256 total;"       // слот 3: не адрес
+        "  function setOwner(address a) public { require(msg.sender == owner); owner = a; }"
+        "  function bid() public { bidder.call{value: total}(\"\"); bidder = msg.sender; }"
+        "  function pay() public { treasury.call{value: total}(\"\"); total = 0; }"
+        "}");
+    ASSERT_TRUE((bool)b);
+    auto t = solc::analyzer::trustedAddressSlots(*b.mod);
+    EXPECT_TRUE(t.count(0));
+    EXPECT_TRUE(t.count(1));
+    EXPECT_FALSE(t.count(2));
+    EXPECT_FALSE(t.count(3));
+}
+
+// владельца может назначить кто угодно — доверять такой ячейке нельзя, как и всему,
+// что защищено проверкой против неё
+TEST(TrustModel, OpenSetterMakesOwnerAndDependentsUntrusted) {
+    auto b = build(
+        "contract C {"
+        "  address owner;"       // слот 0
+        "  address treasury;"    // слот 1: меняет «владелец»
+        "  uint256 total;"
+        "  function setOwner(address a) public { owner = a; }"
+        "  function setTreasury(address a) public { require(msg.sender == owner); treasury = a; }"
+        "  function pay() public { treasury.call{value: total}(\"\"); total = 0; }"
+        "}");
+    ASSERT_TRUE((bool)b);
+    auto t = solc::analyzer::trustedAddressSlots(*b.mod);
+    EXPECT_FALSE(t.count(0));
+    EXPECT_FALSE(t.count(1));
 }
