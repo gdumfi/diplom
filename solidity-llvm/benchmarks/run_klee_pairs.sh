@@ -43,9 +43,13 @@ docker run --rm -v "$WORK":/work -w /work "$KLEE_IMG" bash -c '
         else echo "$n clean"; fi
     done' > "$WORK/klee.txt"
 
-# 3. таблица и сводка
-printf "%-28s %-6s %-11s %-10s %-10s %s\n" файл истина анализатор KLEE конвейер ловушка
+# выравнивание столбцов, если есть column; иначе строки с табуляцией как есть
+table() { if command -v column >/dev/null 2>&1; then column -t -s "$(printf '\t')"; else cat; fi; }
+
+# 3. таблица и сводка (FP — ложное срабатывание на безопасном, FN — пропуск уязвимого)
 s_fp=0; s_fn=0; k_fp=0; k_fn=0; p_fp=0; p_fn=0; nsafe=0; nvuln=0
+{
+printf "файл\tистина\tанализатор\tKLEE\tконвейер\tпредел модели\n"
 for f in "$DIR"/*.sol; do
     n="$(basename "$f" .sol)"
     truth="$(sed -n 's#^// truth: *##p' "$f" | head -1)"
@@ -54,17 +58,22 @@ for f in "$DIR"/*.sol; do
     kl="$(awk -v n="$n" '$1==n{print $2}' "$WORK/klee.txt")"; kl="${kl:-ERR}"
     if [ "$st" = HIGH ] && [ "$kl" = CONFIRMED ]; then pipe=CONFIRMED; else pipe=-; fi
     mark() { # $1 = сработал ли вердикт (1/0) → пометка ошибки относительно истины
-        if [ "$truth" = safe ] && [ "$1" = 1 ]; then echo "!ложн"; fi
-        if [ "$truth" = vuln ] && [ "$1" = 0 ]; then echo "!проп"; fi; }
+        if [ "$truth" = safe ] && [ "$1" = 1 ]; then echo " (FP)"; fi
+        if [ "$truth" = vuln ] && [ "$1" = 0 ]; then echo " (FN)"; fi; }
     sh=$([ "$st" = HIGH ] && echo 1 || echo 0); kh=$([ "$kl" = CONFIRMED ] && echo 1 || echo 0)
     ph=$([ "$pipe" = CONFIRMED ] && echo 1 || echo 0)
     if [ "$truth" = safe ]; then nsafe=$((nsafe+1)); s_fp=$((s_fp+sh)); k_fp=$((k_fp+kh)); p_fp=$((p_fp+ph))
     else nvuln=$((nvuln+1)); s_fn=$((s_fn+1-sh)); k_fn=$((k_fn+1-kh)); p_fn=$((p_fn+1-ph)); fi
-    printf "%-28s %-6s %-11s %-10s %-10s %s\n" "$n" "$truth" "$st$(mark $sh)" "$kl$(mark $kh)" "$pipe$(mark $ph)" "$trap"
+    printf "%s\t%s\t%s\t%s\t%s\t%s\n" "$n" "$truth" "$st$(mark $sh)" "$kl$(mark $kh)" "$pipe$(mark $ph)" "${trap:--}"
+    echo "$nsafe $nvuln $s_fp $s_fn $k_fp $k_fn $p_fp $p_fn" > "$WORK/counts.txt"
 done
+} | table
+read -r nsafe nvuln s_fp s_fn k_fp k_fn p_fp p_fn < "$WORK/counts.txt"
 echo
 echo "безопасных: $nsafe, уязвимых: $nvuln"
-printf "%-28s %-22s %s\n" "" "ложных на безопасных" "пропущено уязвимых"
-printf "%-28s %-22s %s\n" "анализатор"            "$s_fp из $nsafe" "$s_fn из $nvuln"
-printf "%-28s %-22s %s\n" "KLEE принудительно"    "$k_fp из $nsafe" "$k_fn из $nvuln"
-printf "%-28s %-22s %s\n" "конвейер (анализатор+KLEE)" "$p_fp из $nsafe" "$p_fn из $nvuln"
+{
+printf "\tложных на безопасных\tпропущено уязвимых\n"
+printf "анализатор\t%s из %s\t%s из %s\n" "$s_fp" "$nsafe" "$s_fn" "$nvuln"
+printf "KLEE принудительно\t%s из %s\t%s из %s\n" "$k_fp" "$nsafe" "$k_fn" "$nvuln"
+printf "конвейер (анализатор и KLEE)\t%s из %s\t%s из %s\n" "$p_fp" "$nsafe" "$p_fn" "$nvuln"
+} | table
