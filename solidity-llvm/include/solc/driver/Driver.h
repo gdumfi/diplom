@@ -28,6 +28,7 @@ struct CompileOptions {
     // «сенсор для LLM-аналитика» — Фаза A нейро-символической схемы (см. HISTORY)
     bool llmContext = false;
     bool genPoc = false;       // сгенерировать Foundry-PoC по найденной reentrancy (--poc)
+    std::string pocFunction;   // PoC по находке в этой функции (--poc-function); пусто = первая HIGH
     // сгенерировать Foundry stateful-invariant харнесс (--emit-invariant) по vault-находке:
     // свойство no-overdraw (withdrawn<=deposited) — фаззер ломает его на reentrancy/битом учёте
     bool emitInvariant = false;
@@ -46,7 +47,7 @@ struct CompileOptions {
     bool emitExec = false;
     std::string kleeEntry;     // имя уязвимой функции для харнесса (пусто = авто из находки)
     std::string kleeMode = "reentrancy";  // класс для --emit-klee: reentrancy|access-control
-    int kleeSlot = -1;        // effectSlot/privSlot при ручном --klee-entry (иначе из находки)
+    int kleeSlot = -1;        // effectSlot/privSlot; -1 = взять из находки (в т.ч. для --klee-entry)
     int kleeOwnerSlot = -1;   // ownerSlot при ручном --klee-entry (access-control)
     // witness-модель KLEE для PoC (--poc): заполняется run_klee.sh после символьного
     // подтверждения. kleeConfirmed=true → PoC помечается «подтверждён», TODO снимаются

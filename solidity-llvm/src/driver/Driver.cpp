@@ -494,20 +494,29 @@ int Driver::run(const CompileOptions& opts) {
             std::string entry = opts.kleeEntry;
             int effectSlot = opts.kleeSlot;       // reentrancy: слот-эффект; access-control: privSlot
             int ownerSlot  = opts.kleeOwnerSlot;  // access-control: слот owner
-            if (entry.empty()) {
+            // слот не задан явно — берём из находки детектора: первой HIGH либо, при
+            // заданном --klee-entry, из находки именно этой функции
+            const bool wantSlot = acMode ? (effectSlot < 0 || ownerSlot < 0) : (effectSlot < 0);
+            if (entry.empty() || wantSlot) {
                 // копию анализируем (promoteLocals мутирует IR) — не портим исходный модуль
                 auto probe = llvm::CloneModule(*mod);
                 analyzer::promoteLocals(*probe);
+                const std::string wanted = entry;
                 if (acMode) {
                     analyzer::AccessControlDetector acDet;
                     for (const auto& f : acDet.analyze(*probe))
-                        if (f.severity == "HIGH" && f.rule == "access-control" && f.storageSlot >= 0) {
-                            entry = f.function; effectSlot = f.storageSlot; ownerSlot = f.ownerSlot; break;
+                        if (f.severity == "HIGH" && f.rule == "access-control" && f.storageSlot >= 0 &&
+                            (wanted.empty() || f.function == wanted)) {
+                            entry = f.function;
+                            if (effectSlot < 0) effectSlot = f.storageSlot;
+                            if (ownerSlot < 0)  ownerSlot  = f.ownerSlot;
+                            break;
                         }
                 } else {
                     analyzer::ReentrancyDetector rDet;
                     for (const auto& f : rDet.analyze(*probe))
-                        if (f.severity == "HIGH" && f.rule == "reentrancy") {
+                        if (f.severity == "HIGH" && f.rule == "reentrancy" &&
+                            (wanted.empty() || f.function == wanted)) {
                             entry = f.function; effectSlot = f.storageSlot; break;
                         }
                 }
@@ -538,11 +547,13 @@ int Driver::run(const CompileOptions& opts) {
         std::string pocContract;
         for (auto& mod : mods) {
             auto f = runDetectors(*mod);
-            // для PoC берём первую HIGH reentrancy; если её нет — HIGH access-control
+            // для PoC берём первую HIGH reentrancy; если её нет — HIGH access-control.
+            // --poc-function сужает выбор до находок названной функции
             if (!pocFinding)
                 for (const auto& x : f)
                     if (x.severity == "HIGH" &&
-                        (x.rule == "reentrancy" || x.rule == "access-control")) {
+                        (x.rule == "reentrancy" || x.rule == "access-control") &&
+                        (opts.pocFunction.empty() || x.function == opts.pocFunction)) {
                         pocFinding = x;
                         pocContract = mod->getName().str();
                         if (x.rule == "reentrancy") break;   // reentrancy приоритетнее
