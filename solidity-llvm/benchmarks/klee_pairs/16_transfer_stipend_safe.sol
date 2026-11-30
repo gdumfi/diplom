@@ -2,7 +2,6 @@
 pragma solidity ^0.8.19;
 // entry: withdraw
 // truth: safe
-// trap: модель не различает transfer и call
 // why: transfer передаёт получателю 2300 единиц газа — на повторный вызов с записью
 //      в хранилище этого не хватает
 contract Vault {

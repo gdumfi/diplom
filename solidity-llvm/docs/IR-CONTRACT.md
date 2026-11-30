@@ -59,6 +59,7 @@ declare void            @scsa.opaque_store()                ; маркер за�
 %ok = call i1 @scsa.external_call(i160 %target, i256 %value),
         !scsa.call.kind !{!"call"},        ; call | delegatecall | staticcall
         !scsa.call.trusted !{i1 false}     ; доверенная граница адреса
+        !scsa.call.stipend !{}             ; только transfer/send: получателю 2300 газа, повторный вход исключён
 ```
 Точка, после которой запись в storage = reentrancy (нарушение CEI). `ReentrancyDetector`
 ищет «store в addrspace(1), достижимый ПОСЛЕ этого вызова».

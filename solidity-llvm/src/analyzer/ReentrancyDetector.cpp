@@ -460,6 +460,9 @@ report::Findings ReentrancyDetector::analyze(const llvm::Module& m) {
                 if (c->arg_size() >= 2)
                     if (auto* cv = llvm::dyn_cast<llvm::ConstantInt>(c->getArgOperand(1)))
                         zero = cv->isZero();
+                // transfer/send (2300 газа): деньги уходят, но управление для повторного
+                // входа получатель не получает — такой вызов не триггер reentrancy
+                if (c->getMetadata("scsa.call.stipend")) continue;
                 if (!zero) h = true;   // неконстантный или ненулевой value → возможен ETH-перевод
             }
         highCap[&fn] = h;
@@ -516,6 +519,7 @@ report::Findings ReentrancyDetector::analyze(const llvm::Module& m) {
             // к доверенным контрактам dai/join/pot) НЕ дают классической reentrancy — иначе FP
             // на КАЖДОМ депозите реального DeFi (sDAI/ERC4626 и т.п., проверено на mainnet)
             bool highCapable = true;
+            if (call->getMetadata("scsa.call.stipend")) continue;   // transfer/send: см. выше
             if (call->getCalledFunction() &&
                 call->getCalledFunction()->getName() == "scsa.external_call" &&
                 call->arg_size() >= 2) {
