@@ -83,7 +83,8 @@ bool readsMsgValue(const llvm::Function& fn) {
 std::unique_ptr<llvm::Module> KleeLowering::lower(const llvm::Module& src,
                                                   llvm::StringRef entryFn,
                                                   int effectSlot, Mode mode,
-                                                  int ownerSlot) {
+                                                  int ownerSlot,
+                                                  const std::set<int>& trustedSlots) {
     const bool acMode = (mode == Mode::AccessControl);
     auto m = llvm::CloneModule(src);
     // отладочная информация KLEE не нужна и мешает при переписывании инструкций
@@ -203,6 +204,21 @@ std::unique_ptr<llvm::Module> KleeLowering::lower(const llvm::Module& src,
         return args;
     };
 
+    // адресат перевода не входит в число доверенных адресов контракта (текущие значения
+    // доверенных ячеек) → им может быть атакующий. без доверенных ячеек — всегда true
+    auto untrustedTarget = [&](llvm::IRBuilder<>& b, llvm::Value* target) -> llvm::Value* {
+        llvm::Value* res = llvm::ConstantInt::get(i1, 1);
+        if (acMode) return res;
+        auto* wide = b.CreateZExt(target, i256, "target.wide");
+        for (int slot : trustedSlots) {
+            if (slot < 0 || static_cast<uint64_t>(slot) >= storageArrTy->getNumElements()) continue;
+            auto* cell = storageElemPtr(b, llvm::ConstantInt::get(i256, slot));
+            auto* ne = b.CreateICmpNE(wide, b.CreateLoad(i256, cell, "trusted.addr"));
+            res = b.CreateAnd(res, ne, "to.attacker");
+        }
+        return res;
+    };
+
     // --- переписываем инструкции: собираем worklist, чтобы не портить итерацию ---
     std::vector<llvm::Instruction*> toErase;
     std::vector<llvm::CallInst*>    extCalls;   // точки external_call — под fork-пасс
@@ -266,9 +282,11 @@ std::unique_ptr<llvm::Module> KleeLowering::lower(const llvm::Module& src,
                     } else if (call->getMetadata("scsa.call.stipend")) {
                         // transfer/send: сумма уходит, но callback с 2300 газа повторно
                         // войти не может — учитываем отправленное, ветвления нет
+                        auto* toAttacker = untrustedTarget(b, call->getArgOperand(0));
+                        auto* amount = b.CreateSelect(toAttacker, call->getArgOperand(1),
+                                                      llvm::ConstantInt::get(i256, 0));
                         auto* cur = b.CreateLoad(i256, totalSentG, "sent");
-                        b.CreateStore(b.CreateAdd(cur, call->getArgOperand(1), "sent.add"),
-                                      totalSentG);
+                        b.CreateStore(b.CreateAdd(cur, amount, "sent.add"), totalSentG);
                         call->replaceAllUsesWith(llvm::ConstantInt::get(i1, 1));
                         toErase.push_back(call);
                     } else {
@@ -301,9 +319,14 @@ std::unique_ptr<llvm::Module> KleeLowering::lower(const llvm::Module& src,
     for (auto* call : extCalls) {
         // учёт отправленного: total_sent += value (2-й аргумент external_call).
         // при реентрантном повторе этот же код исполнится снова → сумма удвоится
+        // перевод на доверенный адрес (казна, владелец) атакующему ничего не даёт:
+        // сумма не засчитывается, управление для повторного входа он не получает
+        llvm::Value* toAttacker = nullptr;
         {
             llvm::IRBuilder<> ab(call);
-            auto* value = call->getArgOperand(1);
+            toAttacker = untrustedTarget(ab, call->getArgOperand(0));
+            auto* value = ab.CreateSelect(toAttacker, call->getArgOperand(1),
+                                          llvm::ConstantInt::get(i256, 0));
             auto* cur = ab.CreateLoad(i256, totalSentG, "sent");
             ab.CreateStore(ab.CreateAdd(cur, value, "sent.add"), totalSentG);
         }
@@ -320,7 +343,7 @@ std::unique_ptr<llvm::Module> KleeLowering::lower(const llvm::Module& src,
         auto* reenter = b.CreateLoad(i1, reenterSlot, "reenter");
         auto* depth   = b.CreateLoad(i32, depthG, "depth");
         auto* atTop   = b.CreateICmpEQ(depth, llvm::ConstantInt::get(i32, 0), "attop");
-        auto* doReenter = b.CreateAnd(reenter, atTop, "do.reenter");
+        auto* doReenter = b.CreateAnd(b.CreateAnd(reenter, atTop), toAttacker, "do.reenter");
 
         auto* reenterBB = llvm::BasicBlock::Create(
             ctx, "extcall.reenter", preBB->getParent(), contBB);
@@ -396,6 +419,11 @@ std::unique_ptr<llvm::Module> KleeLowering::lower(const llvm::Module& src,
             initialTotal = b.CreateAdd(initialTotal, v, "bal.sum");
         if (acMode && ownerSlot >= 0 && static_cast<unsigned>(ownerSlot) == i)
             ownerSnapshot = v;   // owner на входе (до вызова)
+        // модель атакующего: он не владелец и не иной доверенный адрес контракта
+        if (!acMode && trustedSlots.count(static_cast<int>(i))) {
+            auto* ms = b.CreateZExt(b.CreateLoad(i160, gSender, "ms"), i256);
+            b.CreateCall(kleeAssume, {b.CreateZExt(b.CreateICmpNE(ms, v, "not.trusted"), i64)});
+        }
     }
 
     if (targetPayable)

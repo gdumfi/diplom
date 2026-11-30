@@ -15,6 +15,7 @@
 #include <llvm/Support/raw_ostream.h>
 #include <llvm/Transforms/Utils/Cloning.h>
 
+#include "solc/analyzer/TrustModel.h"
 #include "solc/analyzer/AccessControlDetector.h"
 #include "solc/analyzer/AnalysisPrep.h"
 #include "solc/analyzer/PatternDetectors.h"
@@ -528,9 +529,16 @@ int Driver::run(const CompileOptions& opts) {
             if (const auto* ef = mod->getFunction(entry); !ef || ef->isDeclaration()) continue;
             kleeEmitted = true;
             klee::KleeLowering low;
+            // модель атакующего: адреса, которые он не контролирует (владелец, казна)
+            std::set<int> trusted;
+            if (!acMode) {
+                auto probe = llvm::CloneModule(*mod);
+                analyzer::promoteLocals(*probe);
+                trusted = analyzer::trustedAddressSlots(*probe);
+            }
             auto km = low.lower(*mod, entry, effectSlot,
                                 acMode ? klee::Mode::AccessControl : klee::Mode::Reentrancy,
-                                ownerSlot);
+                                ownerSlot, trusted);
             if (!km) { std::cerr << "error: klee lowering failed for entry '" << entry << "'\n"; return 1; }
             std::string ir;
             llvm::raw_string_ostream os(ir);

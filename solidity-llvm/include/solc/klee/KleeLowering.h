@@ -1,5 +1,6 @@
 #pragma once
 #include <memory>
+#include <set>
 
 #include <llvm/ADT/StringRef.h>
 #include <llvm/IR/Module.h>
@@ -31,10 +32,15 @@ public:
     //   -1 = сумма всех (fallback для reentrancy).
     // mode — класс уязвимости (см. Mode). ownerSlot — слот owner (только AccessControl):
     //   оракул срабатывает, если запись в privSlot достижима при msg.sender != storage[ownerSlot].
+    // trustedSlots — адресные ячейки, которые атакующий не контролирует
+    //   (analyzer::trustedAddressSlots). в режиме Reentrancy: отправитель считается отличным
+    //   от этих адресов, а перевод на такой адрес не даёт повторного входа и не засчитывается
+    //   как выведенное атакующим.
     // возвращает nullptr, если функция не найдена или модуль не прошёл верификацию.
     std::unique_ptr<llvm::Module> lower(const llvm::Module& src, llvm::StringRef entryFn,
                                         int effectSlot = -1, Mode mode = Mode::Reentrancy,
-                                        int ownerSlot = -1);
+                                        int ownerSlot = -1,
+                                        const std::set<int>& trustedSlots = {});
 };
 
 }  // namespace solc::klee
