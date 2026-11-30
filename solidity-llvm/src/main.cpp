@@ -41,6 +41,7 @@ int main(int argc, char** argv) {
         ("audit",      "Run security analyzer (reentrancy) and print findings")
         ("json",       "Print audit findings as JSON")
         ("poc",        "Generate a Foundry reentrancy PoC for the first HIGH finding")
+        ("poc-function", "Generate the PoC for the HIGH finding in this function", cxxopts::value<std::string>()->default_value(""))
         ("emit-invariant", "Generate a Foundry stateful-invariant harness for the target")
         ("invariant-property", "Property for --emit-invariant: solvency|inflation|inflation-erc20|roundtrip|supply", cxxopts::value<std::string>()->default_value("solvency"))
         ("sarif",      "Output findings in SARIF 2.1.0 (for CI/GitHub)")
@@ -51,7 +52,7 @@ int main(int argc, char** argv) {
         ("emit-klee",  "Lower flagged reentrancy into a KLEE-executable LLVM module")
         ("klee-entry", "Entry function for --emit-klee harness (default: auto from finding)", cxxopts::value<std::string>()->default_value(""))
         ("klee-mode", "Vuln class for --emit-klee: reentrancy|access-control", cxxopts::value<std::string>()->default_value("reentrancy"))
-        ("klee-slot", "Effect/privileged slot for manual --klee-entry", cxxopts::value<int>()->default_value("-1"))
+        ("klee-slot", "Effect/privileged slot for --emit-klee (default: from the finding)", cxxopts::value<int>()->default_value("-1"))
         ("klee-owner-slot", "Owner slot for manual --klee-entry (access-control)", cxxopts::value<int>()->default_value("-1"))
         ("klee-confirmed", "Mark generated PoC (--poc) as symbolically confirmed by KLEE")
         ("klee-balance", "KLEE witness: balance (storage0) for the confirmed PoC", cxxopts::value<std::string>()->default_value(""))
@@ -108,6 +109,7 @@ int main(int argc, char** argv) {
     co.kleeBalance   = result["klee-balance"].as<std::string>();
     co.kleeMsgValue  = result["klee-msg-value"].as<std::string>();
     co.kleeArgs      = result["klee-args"].as<std::string>();
+    co.pocFunction   = result["poc-function"].as<std::string>();
     co.pocVictim     = result["victim"].as<std::string>();
     co.pocForkBlock  = result["fork-block"].as<std::string>();
     co.pocRpcEnv     = result["fork-rpc-env"].as<std::string>();
