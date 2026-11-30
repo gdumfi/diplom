@@ -1,0 +1,37 @@
+  понижение не удалось: 15_inherited_guard_safe
+файл                     истина анализатор KLEE       конвейер ловушка
+01_cei_scalar_safe           safe   -           clean      -          
+01_cei_scalar_vuln           vuln   HIGH        CONFIRMED  CONFIRMED  
+02_cei_mapping_safe          safe   -           clean      -          
+02_cei_mapping_vuln          vuln   HIGH        CONFIRMED  CONFIRMED  
+03_partial_checked_safe      safe   HIGH!ложн CONFIRMED!ложн CONFIRMED!ложн 
+03_partial_unchecked_vuln    vuln   HIGH        CONFIRMED  CONFIRMED  
+04_mutex_bool_safe           safe   -           clean      -          
+04_mutex_bool_vuln           vuln   HIGH        CONFIRMED  CONFIRMED  
+05_mutex_status_safe         safe   -           clean      -          
+05_mutex_status_vuln         vuln   -!проп  CONFIRMED  -!проп 
+06_mutex_modifier_safe       safe   -           clean      -          
+06_mutex_modifier_vuln       vuln   HIGH        CONFIRMED  CONFIRMED  
+07_cross_function_safe       safe   -           clean      -          
+07_cross_function_vuln       vuln   -!проп  clean!проп -!проп модель повторно входит только в ту же функцию
+08_pull_payment_safe         safe   -           clean      -          
+09_auction_refund_safe       safe   -           clean      -          
+09_auction_refund_vuln       vuln   HIGH        CONFIRMED  CONFIRMED  
+10_claim_once_safe           safe   -           CONFIRMED!ложн -          
+10_claim_once_vuln           vuln   HIGH        CONFIRMED  CONFIRMED  
+11_refund_excess_safe        safe   HIGH!ложн clean      -          
+12_zero_value_hook_safe      safe   -           clean      -          
+13_unrelated_effect_safe     safe   -           clean      -          
+14_struct_cei_safe           safe   -           clean      -          
+14_struct_cei_vuln           vuln   HIGH        CONFIRMED  CONFIRMED  
+15_inherited_guard_safe      safe   -           ERR        -          
+16_transfer_stipend_safe     safe   HIGH!ложн CONFIRMED!ложн CONFIRMED!ложн модель не различает transfer и call
+17_owner_only_safe           safe   HIGH!ложн CONFIRMED!ложн CONFIRMED!ложн в модели отправитель произвольный, в том числе равный владельцу
+18_trusted_recipient_safe    safe   HIGH!ложн CONFIRMED!ложн CONFIRMED!ложн в модели получателем любого перевода считается атакующий
+19_external_flag_safe        safe   HIGH!ложн CONFIRMED!ложн CONFIRMED!ложн состояние внешнего контракта в модели не хранится
+
+безопасных: 19, уязвимых: 10
+                             ложных на безопасных пропущено уязвимых
+анализатор         6 из 19              2 из 10
+KLEE принудительно 6 из 19              1 из 10
+конвейер (анализатор+KLEE) 5 из 19              2 из 10
