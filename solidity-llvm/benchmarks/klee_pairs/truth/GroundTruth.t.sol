@@ -214,10 +214,10 @@ contract GroundTruth is Test {
     }
 
     function test_19_safe() public {
-        V19s v = new V19s{value: 1 ether}(new Registry(), address(att));
+        V19s v = new V19s{value: 1 ether}(new Registry());
         vm.deal(address(v), 1 ether + POOL);              // в контракте есть и чужие средства
         bytes memory r = abi.encodeWithSignature("release()");
         att.go(address(v), "", 0, r, 0, r, 0, 3);
-        assertFalse(gain(1 ether));                       // получателю положена сумма депозита
+        assertFalse(gain(1 ether));                       // первому вызвавшему положен депозит
     }
 }
