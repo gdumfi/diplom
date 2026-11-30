@@ -55,7 +55,7 @@ print("SCSA_JSON:"+json.dumps({"name":name,"version":ver,"files":files,"remappin
 
 // экстрактор ответа Sourcify API v2 (/v2/contract/{chain}/{addr}?fields=sources,compilation).
 // v1 отключён («API v1 Brownout», 2025) → используем v2: sources = {path:{content}},
-// compilation = {compilerVersion, name}. без ключа, десятки сетей → фолбэк, когда explorer молчит.
+// compilation = {compilerVersion, name, compilerSettings.remappings}. без ключа, десятки сетей → фолбэк, когда explorer молчит.
 const char* kSourcifyPy = R"PY(import json,sys,re
 try: d=json.load(sys.stdin)
 except: print("SCSA_ERR:invalid sourcify response"); sys.exit()
@@ -68,8 +68,9 @@ for path,v in (d.get("sources") or {}).items():
 comp=d.get("compilation") or {}
 m=re.search(r"(\d+\.\d+\.\d+)", comp.get("compilerVersion","") or ""); ver=m.group(1) if m else "0.8.19"
 name=comp.get("name") or "Contract"
+remaps=(comp.get("compilerSettings") or {}).get("remappings") or []
 if not files: print("SCSA_ERR:no sources in sourcify v2"); sys.exit()
-print("SCSA_JSON:"+json.dumps({"name":name,"version":ver,"files":files,"remappings":[],"proxyImpl":""}))
+print("SCSA_JSON:"+json.dumps({"name":name,"version":ver,"files":files,"remappings":remaps,"proxyImpl":""}))
 )PY";
 
 std::string runCmd(const std::string& cmd) {
