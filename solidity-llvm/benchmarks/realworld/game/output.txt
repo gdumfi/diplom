@@ -17,18 +17,18 @@ explorer не дал исходник (Missing/Invalid API Key — задай ET
 
 == [3/5] KLEE: достижим ли путь, где выплачено больше, чем лежало и внесено ==
 KLEE: ERROR: (location information missing) reentrancy: funds sent exceed contract balance
-KLEE: done: total instructions = 10204
-KLEE: done: completed paths = 7
-KLEE: done: partially completed paths = 4
-KLEE: done: generated tests = 8
-контрпример KLEE: storage[1161] = 1329227995784915872903807060280344576 wei, msg.value = 67499859160952759170896452279861248 wei
+KLEE: done: total instructions = 10300
+KLEE: done: completed paths = 6
+KLEE: done: partially completed paths = 7
+KLEE: done: generated tests = 7
+контрпример KLEE: storage[1161] = 3987683987354747618711421180841033728 wei, msg.value = 1329227995784915872903807060280344576 wei
 
 == [4/5] генерация PoC для форка ==
 PoC записан: GameReentrancyPoC.t.sol
 
 == [5/5] forge test на форке основной сети, блок 19213946 ==
 Compiling 20 files with Solc 0.8.39
-Solc 0.8.39 finished in 638.20ms
+Solc 0.8.39 finished in 662.10ms
 Compiler run successful!
 
 Ran 1 test for test/GameReentrancyPoC.t.sol:GameReentrancyForkTest
@@ -39,9 +39,8 @@ Logs:
   attacker after: 21.999999999999999978
   reentrancy depth: 64
 
-Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 964.09ms (328.50ms CPU time)
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 1.16s (454.88ms CPU time)
 
-Ran 1 test suite in 965.53ms (964.09ms CPU time): 1 tests passed, 0 failed, 0 skipped (1 total tests)
+Ran 1 test suite in 1.17s (1.16s CPU time): 1 tests passed, 0 failed, 0 skipped (1 total tests)
 
 РЕЗУЛЬТАТ: конвейер пройден — находка подтверждена KLEE и воспроизведена на форке.
-
