@@ -1,0 +1,5 @@
+# solidity-llvm с curl и python3: они нужны режиму --address для получения исходного кода.
+FROM solidity-llvm
+RUN apt-get update && apt-get install -y --no-install-recommends curl python3 ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+ENTRYPOINT []
