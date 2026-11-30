@@ -322,6 +322,16 @@ llvm::Value* AstJsonLowering::emitExpr(const JObj& e) {
         auto lit = locals_.find(name.str());
         if (lit != locals_.end())
             return builder_->CreateLoad(lit->second.type, lit->second.alloca, name);
+        // константа (уровня контракта или файла): в storage её нет, значение известно
+        // на этапе компиляции — подставляем его. без этого `x * RATE / PRECISION`
+        // превращалось в `x * 0 / 0` и всё, что ниже по пути, было недостижимо
+        if (ref > 0) {
+            auto di = idIndex_.find(ref);
+            if (di != idIndex_.end() && nodeType(*di->second) == "VariableDeclaration" &&
+                di->second->getBoolean("constant").value_or(false)) {
+                if (const auto* init = di->second->getObject("value")) return emitExpr(*init);
+            }
+        }
         // билтины/прочее
         if (name == "now") return builder_->CreateCall(intr_.block_timestamp, {}, "now");
         if (name == "this") return llvm::ConstantInt::get(llvm::IntegerType::get(*ctx_, 160), 0);
