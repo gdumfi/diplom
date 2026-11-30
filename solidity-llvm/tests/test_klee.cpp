@@ -175,6 +175,22 @@ TEST(Klee, OracleAccountsForAttackerDeposits) {
     EXPECT_EQ(countStoresTo(*vault.mod, "scsa.total_received"), 0);
 }
 
+// оракул требует, чтобы сверхлимитная выплата была получена повторным входом: флаг
+// scsa.reentry_gain выставляется только в блоке повторного захода и читается в main
+TEST(Klee, OracleRequiresGainFromReentry) {
+    auto l = lowerKlee(kVault, "withdraw");
+    ASSERT_TRUE((bool)l);
+    EXPECT_FALSE(llvm::verifyModule(*l.mod, nullptr));
+    ASSERT_NE(l.mod->getNamedGlobal("scsa.reentry_gain"), nullptr);
+    EXPECT_EQ(countStoresTo(*l.mod, "scsa.reentry_gain"), 1);
+    bool readInMain = false;
+    for (auto& bb : *l.mod->getFunction("main"))
+        for (auto& inst : bb)
+            if (auto* ld = llvm::dyn_cast<llvm::LoadInst>(&inst))
+                if (ld->getPointerOperand()->getName() == "scsa.reentry_gain") readInMain = true;
+    EXPECT_TRUE(readInMain);
+}
+
 // access-control: понижение в режиме Mode::AccessControl даёт валидный модуль с флагом
 // priv_written и оракулом non-owner (символьное подтверждение денежной ставки #1, $953M)
 TEST(Klee, AccessControlLowers) {

@@ -132,6 +132,14 @@ std::unique_ptr<llvm::Module> KleeLowering::lower(const llvm::Module& src,
         llvm::ConstantInt::get(i256, 0), "scsa.total_received");
     const bool targetPayable = readsMsgValue(*target);
 
+    // «повторный вход принёс чистую выплату»: внутри повторного захода наружу ушло
+    // больше, чем этот заход внёс. без этого условия оракул срабатывал на выплате
+    // фиксированной суммы, не связанной с проверяемой ячейкой, — даже когда повторный
+    // вход останавливался на require (выплата один раз при пустой ячейке учёта)
+    auto* reentryGainG = new llvm::GlobalVariable(
+        *m, i1, false, llvm::GlobalValue::InternalLinkage,
+        llvm::ConstantInt::get(i1, 0), "scsa.reentry_gain");
+
     // флаг «привилегированный слот записан» — для access-control оракула (ставится в 1
     // при каждой записи в privSlot=effectSlot). после вызова оракул проверяет, что запись
     // достижима при msg.sender != owner (отсутствие контроля доступа)
@@ -317,7 +325,17 @@ std::unique_ptr<llvm::Module> KleeLowering::lower(const llvm::Module& src,
             auto* mv  = rb.CreateLoad(i256, gValue, "reenter.value");
             rb.CreateStore(rb.CreateAdd(got, mv, "received.add"), totalReceivedG);
         }
+        auto* sentBefore = rb.CreateLoad(i256, totalSentG, "sent.before");
         rb.CreateCall(target, symbolicArgsFor(rb, target, "reenter.arg"));
+        {   // чистая выплата повторного захода: отправлено им минус внесено им
+            auto* innerSent = rb.CreateSub(rb.CreateLoad(i256, totalSentG, "sent.after"),
+                                           sentBefore, "inner.sent");
+            llvm::Value* innerPaid = targetPayable
+                ? static_cast<llvm::Value*>(rb.CreateLoad(i256, gValue, "inner.paid"))
+                : llvm::ConstantInt::get(i256, 0);
+            auto* gain = rb.CreateICmpUGT(innerSent, innerPaid, "inner.gain");
+            rb.CreateStore(rb.CreateOr(rb.CreateLoad(i1, reentryGainG), gain), reentryGainG);
+        }
         rb.CreateStore(depth, depthG);                  // восстанавливаем глубину
         rb.CreateBr(contBB);
     }
@@ -409,7 +427,9 @@ std::unique_ptr<llvm::Module> KleeLowering::lower(const llvm::Module& src,
         // ограничены 2^128, переполнения i256 нет)
         auto* received = b.CreateLoad(i256, totalReceivedG, "total.received");
         auto* limit = b.CreateAdd(initialTotal, received, "limit");
-        bug = b.CreateICmpUGT(sent, limit, "stolen");
+        // и выплата сверх порога получена именно повторным входом
+        bug = b.CreateAnd(b.CreateICmpUGT(sent, limit, "over.limit"),
+                          b.CreateLoad(i1, reentryGainG, "reentry.gain"), "stolen");
         errMsg = "reentrancy: funds sent exceed contract balance";
         errSuf = "reentrancy";
     }
