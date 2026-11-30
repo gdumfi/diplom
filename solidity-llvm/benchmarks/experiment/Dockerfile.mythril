@@ -1,0 +1,6 @@
+# Mythril с заранее установленными компиляторами: без этого он скачивает solc при
+# каждом запуске с адреса solc-bin.ethereum.org, который доступен не всегда.
+FROM mythril/myth:0.24.8
+RUN python3 -c "import solcx, solcx.install as i; \
+i.BINARY_DOWNLOAD_BASE = 'https://binaries.soliditylang.org/{}-amd64/{}'; \
+[solcx.install_solc(v) for v in ('0.8.19', '0.5.17', '0.4.26')]"
