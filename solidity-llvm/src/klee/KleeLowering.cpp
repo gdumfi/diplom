@@ -263,6 +263,14 @@ std::unique_ptr<llvm::Module> KleeLowering::lower(const llvm::Module& src,
                         // access-control: reentrancy-fork не нужен — заглушка «успех»
                         call->replaceAllUsesWith(llvm::ConstantInt::get(i1, 1));
                         toErase.push_back(call);
+                    } else if (call->getMetadata("scsa.call.stipend")) {
+                        // transfer/send: сумма уходит, но callback с 2300 газа повторно
+                        // войти не может — учитываем отправленное, ветвления нет
+                        auto* cur = b.CreateLoad(i256, totalSentG, "sent");
+                        b.CreateStore(b.CreateAdd(cur, call->getArgOperand(1), "sent.add"),
+                                      totalSentG);
+                        call->replaceAllUsesWith(llvm::ConstantInt::get(i1, 1));
+                        toErase.push_back(call);
                     } else {
                         // fork реентрантного callback обрабатываем отдельным пассом ниже
                         // (нужно расщепление блока — нельзя во время итерации)

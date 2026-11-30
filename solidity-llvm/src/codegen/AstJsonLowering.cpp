@@ -728,6 +728,9 @@ llvm::Value* AstJsonLowering::emitFunctionCall(const JObj& c) {
                 auto* call = builder_->CreateCall(intr_.external_call,
                                                   {toAddr(target), toWei(value)}, "extcall");
                 tagExternalCall(call, "call");
+                // transfer/send передают получателю 2300 единиц газа: записать в хранилище
+                // или сделать вызов с ETH из такого callback нельзя, повторный вход исключён
+                call->setMetadata("scsa.call.stipend", llvm::MDNode::get(*ctx_, {}));
                 // .send возвращает отбрасываемый bool (SWC-104 применим); .transfer авто-реверит
                 if (m == "send")
                     call->setMetadata("scsa.call.raw", llvm::MDNode::get(*ctx_, {}));
