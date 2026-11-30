@@ -15,6 +15,7 @@ import sys
 
 OUT = sys.argv[1]
 SETS = [("pairs", "Парный корпус (истина проверена исполнением)"),
+        ("holdout", "Отложенный набор (истина проверена исполнением)"),
         ("corpus08", "Корпус 0.8 (авторская разметка)"),
         ("smartbugs", "SmartBugs, reentrancy (сторонняя разметка, только уязвимые)")]
 TOOLS = [("scsa", "анализатор"), ("pipe", "анализатор и KLEE"),
@@ -61,6 +62,8 @@ print(f"Файлов: {len(manifest)}. Вердикт «уязвим» у каж
       "`tool_*.sh`. В скобках 95 %-й интервал Уилсона.\n")
 for key, title in SETS:
     files = [(f, truth) for s, f, truth, _ in manifest if s == key]
+    if not files:
+        continue
     nv = sum(1 for _, t in files if t == "vuln")
     ns = len(files) - nv
     print(f"## {title}\n\nУязвимых: {nv}, безопасных: {ns}.\n")

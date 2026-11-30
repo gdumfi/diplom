@@ -6,7 +6,8 @@
 # использование: ./benchmarks/experiment/run.sh [каталог-результатов]
 # требует только docker. Образы: solidity-llvm (docker build -t solidity-llvm . в корне
 # проекта), klee/klee:3.3, ethereum/solc:0.8.19; образы Slither и Mythril собираются
-# здесь же из Dockerfile.slither и Dockerfile.mythril. Инструменты можно выбрать: TOOLS="scsa slither".
+# здесь же из Dockerfile.slither и Dockerfile.mythril. Инструменты можно выбрать: TOOLS="scsa slither",
+# наборы — тоже: ONLY="pairs|holdout".
 #
 # Результат: raw/*.tsv (вердикт и время по каждому файлу) и summary.md (таблицы).
 
@@ -23,7 +24,7 @@ SOCK=/var/run/docker.sock
 
 mkdir -p "$OUT/raw" "$OUT/klee"; chmod a+rwX "$OUT" "$OUT/raw" "$OUT/klee"
 OUT="$(cd "$OUT" && pwd)"
-"$HERE/manifest.sh" > "$OUT/manifest.tsv"
+"$HERE/manifest.sh" | grep -E "^(${ONLY:-.*})	" > "$OUT/manifest.tsv"
 echo "файлов в эксперименте: $(wc -l < "$OUT/manifest.tsv")"
 has() { case " $TOOLS " in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 

@@ -5,6 +5,8 @@
 #
 # Наборы:
 #   pairs     — klee_pairs, истина установлена исполнением в EVM (метка `// truth:`);
+#   holdout   — отложенный набор: написан без знания устройства анализатора и после
+#               окончания его настройки, истина также установлена исполнением;
 #   corpus08  — corpus08, авторская разметка `// expect:`; берутся только файлы с меткой
 #               reentrancy (уязвим) и none (безопасен), остальные классы вне сравнения;
 #   smartbugs — сторонний набор SmartBugs (reentrancy), все файлы размечены как уязвимые.
@@ -19,6 +21,11 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 for f in klee_pairs/*.sol; do
     t="$(sed -n 's#^// truth: *##p' "$f" | head -1)"
     printf 'pairs\t%s\t%s\t0.8.19\n' "$f" "$t"
+done
+
+for f in holdout/*.sol; do
+    t="$(sed -n 's#^// truth: *##p' "$f" | head -1)"
+    printf 'holdout\t%s\t%s\t0.8.19\n' "$f" "$t"
 done
 
 for f in corpus08/*.sol; do
